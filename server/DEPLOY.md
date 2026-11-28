@@ -179,6 +179,25 @@ secret never reaches the browser, and no password ever reaches Keyvoria.
 What comes back to the app is a Keyvoria session token, collected through a
 single-use ticket. The token is never put in a URL or in the page.
 
+### "It won't let me sign in"
+
+Work down this list; it is in the order things actually go wrong.
+
+| What the app shows | What it means |
+| --- | --- |
+| **Sign-in isn't switched on yet**, with an address box | The app has no server address. Nothing is wrong — there is just nothing to sign in *to* yet. Paste the Render URL, or set `DEFAULT_API_BASE` so nobody is ever asked. |
+| **Sign-in is not set up yet** | The server answered, but has no `GOOGLE_CLIENT_ID`/`SECRET` or `YAHOO_` pair. Check `curl <url>/v1/auth/providers`. |
+| Only one of the two buttons | That provider has both variables; the other has one or neither. A provider with half a client is deliberately left off. |
+| Button opens the provider, then **"Sign-in could not be completed"** | The exchange failed. The server logs the real reason — usually `redirect_uri_mismatch`, meaning the URI registered in the console is not character-for-character the one below. |
+| Google says **Error 403: access_denied** | The consent screen is in *Testing* and this address is not on the test-user list. Add it, or **Publish app**. |
+| Signs in, then signs straight back out | No `KEYVORIA_SESSION_SECRET`. The server warns about this on every boot. |
+
+There is **no email-and-password option, and there will not be one.** Gmail and
+Yahoo *are* the email sign-in: the person uses the address they already have,
+and the provider — not Keyvoria — checks that it is them. That means there is
+no password here to leak, reset or store, which is worth more than the
+convenience of a third button.
+
 ## 5. The webhook
 
 This is the step everything else depends on: **without it, people pay and the

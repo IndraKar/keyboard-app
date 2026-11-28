@@ -369,9 +369,18 @@ button{font-family:inherit;color:inherit;cursor:pointer;border:none;background:n
   font-family:var(--display);font-weight:700;font-size:14px;letter-spacing:.02em;}
 .avatar.lg{width:46px;height:46px;border-radius:14px;font-size:16px;}
 .avatar.ghost{background:var(--surface-2);border:1px solid var(--border);color:var(--faint);}
+/* These are <a> elements, not buttons: the tap has to navigate to the provider
+   with nothing in front of it, and an anchor is the only thing a browser will
+   let leave without a gesture it might refuse. That means the anchor defaults
+   — blue, underlined, visited purple — have to be turned off explicitly, or
+   the sign-in buttons render as 1996 hyperlinks. */
 .provider{display:flex;align-items:center;gap:12px;width:100%;text-align:left;
   background:var(--surface);border:1px solid var(--border);border-radius:14px;
-  padding:14px 16px;font-size:13.5px;font-weight:600;transition:border-color .14s;}
+  padding:14px 16px;font-size:13.5px;font-weight:600;transition:border-color .14s;
+  color:var(--text);text-decoration:none;box-sizing:border-box;cursor:pointer;}
+a.provider:link,a.provider:visited,a.provider:hover,a.provider:active{
+  color:var(--text);text-decoration:none;}
+.provider:active{transform:translateY(1px);}
 .provider:hover{border-color:var(--faint);}
 .provider.email{background:linear-gradient(140deg,#241a12,#1c1917);border-color:#3a2b1c;}
 .pglyph{width:26px;height:26px;border-radius:8px;background:var(--surface-2);
@@ -919,8 +928,8 @@ function evaluateBadges(){
    not be one: Keyvoria never sees a password, which is the one certain way not
    to lose anybody's. */
 const PROVIDERS = [
-  { id:"google", label:"Continue with Google", hue:"#e8e6e3" },
-  { id:"yahoo",  label:"Continue with Yahoo",  hue:"#c8a2f0" }
+  { id:"google", label:"Sign in through Gmail", hue:"#e8e6e3" },
+  { id:"yahoo",  label:"Sign in through Yahoo",  hue:"#c8a2f0" }
 ];
 /* Signed in means holding a session token AND knowing whose it is. A token
    with no account behind it is a half-state that would show an empty name. */
@@ -2948,9 +2957,9 @@ function screenSignIn(){
     return back+
       '<div class="stack" style="justify-content:center;flex:1">'+
         '<div class="center"><div class="h1">Sign-in isn\u2019t switched on yet</div>'+
-          '<div class="sub" style="margin-top:6px">Google and Yahoo sign-in needs the Keyvoria '+
-          'server \u2014 that is what holds your account and your progress. Enter its address and '+
-          'they appear right here.</div></div>'+
+          '<div class="sub" style="margin-top:6px">Signing in with Gmail or Yahoo needs the '+
+          'Keyvoria server \u2014 that is what holds your account and your progress. Enter its '+
+          'address and both appear right here.</div></div>'+
         '<label class="fld"><span class="fldlab">Keyvoria server address</span>'+
           '<input class="tinput" id="signinBase" value="'+esc(S.apiBase||"")+'" '+
           'placeholder="https://keyvoria-api.onrender.com" autocomplete="off" '+
@@ -2972,7 +2981,7 @@ function screenSignIn(){
       '<div class="stack" style="justify-content:center;flex:1">'+
         '<div class="center"><div class="h1">Sign-in is not set up yet</div>'+
           '<div class="sub" style="margin-top:6px">The Keyvoria server is reachable, but it has no '+
-          'Google or Yahoo credentials configured, so it cannot create accounts.</div></div>'+
+          'Gmail or Yahoo credentials configured, so it cannot create accounts yet.</div></div>'+
         '<div class="notice">Whoever runs the server needs to add <b>GOOGLE_CLIENT_ID</b> / '+
           '<b>GOOGLE_CLIENT_SECRET</b> or the Yahoo pair. See <b>server/DEPLOY.md</b>.</div>'+
         '<button class="link" data-go="home">Keep playing without an account</button>'+
@@ -2985,7 +2994,7 @@ function screenSignIn(){
   const btns = list.map(pr => {
     const r = authReady[pr.id];
     const inner = '<span class="pglyph">'+(pr.id==="google"?"G":"Y!")+'</span>'+
-                  '<span class="grow">Continue with '+providerLabel(pr.id)+'</span>';
+                  '<span class="grow">Sign in through '+providerMail(pr.id)+'</span>';
     return r && r.url
       ? '<a class="provider '+pr.id+'" href="'+esc(r.url)+'" target="_blank" rel="noopener noreferrer" '+
           'data-act="signingo" data-p="'+pr.id+'">'+inner+'</a>'
@@ -2995,12 +3004,13 @@ function screenSignIn(){
   return back+
     '<div class="stack" style="justify-content:center;flex:1">'+
       '<div class="center"><div class="h1">Save your progress</div>'+
-        '<div class="sub" style="margin-top:6px">Your XP, unlocks and badges are kept with your '+
-        'account, so they follow you to any phone, tablet or computer you sign in on.</div></div>'+
+        '<div class="sub" style="margin-top:6px">Use the email address you already have. Your XP, '+
+        'unlocks and badges are kept with it, so they follow you to any phone, tablet or computer '+
+        'you sign in on.</div></div>'+
       '<div class="stack" style="gap:9px;margin-top:6px">'+btns+'</div>'+
-      '<div class="notice"><b>Keyvoria never sees your password.</b> Google or Yahoo checks who you '+
-        'are and tells Keyvoria only that it did. There is no Keyvoria password to forget, lose or '+
-        'have stolen.</div>'+
+      '<div class="notice"><b>Keyvoria never sees your password.</b> Gmail or Yahoo opens in your '+
+        'browser, checks it is you, and tells Keyvoria only that it did. There is no Keyvoria '+
+        'password to make up, forget or lose.</div>'+
       '<button class="link" data-go="home">Keep playing without an account</button>'+
       '<div class="faint" style="text-align:center">Without an account your progress is not saved.</div>'+
     '</div>';
@@ -3010,7 +3020,7 @@ function screenSignIn(){
    a popup blocker is common enough that the link has to be here to tap. */
 function screenAwaitAuth(){
   const w = authWait || { provider:"google", state:"error", error:"Sign-in was interrupted." };
-  const who = providerLabel(w.provider);
+  const who = providerMail(w.provider);
 
   if(w.state === "error"){
     return '<div class="exhead">'+
@@ -4987,8 +4997,19 @@ async function doSignOut(){
   go("home");
 }
 
+/*
+  Two names for the same provider, because they answer different questions.
+
+  `providerLabel` is the company — used in sentences like "Signed in with
+  Google". `providerMail` is the EMAIL people actually think they have, which
+  is what belongs on the sign-in button: "Continue with Google" reads as some
+  separate Google thing, while "Sign in through Gmail" reads as the address
+  already in their pocket.
+*/
 const providerLabel = id =>
   id === "google" ? "Google" : id === "yahoo" ? "Yahoo" : id === "token" ? "a session token" : id;
+const providerMail = id =>
+  id === "google" ? "Gmail" : id === "yahoo" ? "Yahoo" : providerLabel(id);
 
 /* Pull on connect and merge. The server merges by taking the higher of every
    counter, so a device that has been offline contributes its work instead of
