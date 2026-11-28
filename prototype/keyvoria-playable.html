@@ -1496,6 +1496,7 @@ function go(next){
   if(curScreen === "tutorial" && next !== "tutorial") tutStop();
   if(curScreen === "processing" && next !== "processing" && next !== "result") stopJob();
   if(curScreen === "compmatch" && next !== "compmatch") compStop();
+  if(next !== "signin") signinWantsServer = false;
   curScreen = next; noteHook = null; allOff(); held.clear();
   window.scrollTo(0,0);
   render();
@@ -2672,10 +2673,17 @@ function screenProfile(){
       '<span class="h1 grow" style="margin:0">Profile</span>'+
       '<button class="dangerbtn" data-act="reset">Delete all progress</button></div>'+
     (signedIn()
+      /* Signing out is one tap from the tab bar, not three. It still lives on
+         the Account screen with the rest of the account controls, but having
+         to hunt for it was never the point. */
       ? '<button class="tile" data-go="account">'+avatarHTML("lg")+
-        '<span class="grow"><span class="ttitle" style="display:block">'+(S.account.nickname||S.account.name)+'</span>'+
+        '<span class="grow"><span class="ttitle" style="display:block">'+esc(S.account.nickname||S.account.name||"Keyvoria player")+'</span>'+
         '<span class="tsub" style="display:block">'+(isPublic()?"Public profile":"Private profile")+
-        ' \u00b7 '+(S.premium?"Keyvoria Premium":"Free plan")+'</span></span>'+svg(IC.chev,18)+'</button>'
+        ' \u00b7 '+(S.premium?"Keyvoria Premium":"Free plan")+'</span></span>'+svg(IC.chev,18)+'</button>'+
+        '<div class="row" style="margin-top:-4px">'+
+          '<span class="faint grow">Signed in through '+providerMail(S.account.provider)+
+            (S.account.email ? ' \u00b7 '+esc(S.account.email) : "")+'</span>'+
+          '<button class="link" data-act="signout">Sign out</button></div>'
       : '<button class="tile warm" data-go="signin"><span class="avatar ghost">?</span>'+
         '<span class="grow"><span class="ttitle" style="display:block">Sign in</span>'+
         '<span class="tsub" style="display:block">Save your progress and sync across devices</span></span>'+
@@ -2940,34 +2948,48 @@ function screenSignIn(){
   /*
     No server address yet.
 
-    Sign-in cannot be faked from here. The link to Google or Yahoo is built BY
-    the Keyvoria server, signed with its own client credentials and carrying a
-    one-time code that the provider hands back to it. Sending someone to
-    Google's own sign-in page instead would sign them into Google and tell
-    Keyvoria nothing — they would come back with no account and no saved
-    progress, having been shown a button that appeared to work.
+    The Gmail and Yahoo buttons are shown ANYWAY, because they are what this
+    screen is for and leading with a settings field made it look like the app
+    wanted configuring rather than signing into. Tapping one says what is
+    missing, at the moment it matters.
 
-    So this screen asks for the one thing that is actually missing, right here
-    rather than sending anyone off to another screen to find it. The moment an
-    address is set, this is replaced by the real Google and Yahoo buttons.
+    What cannot be done is pointing those buttons straight at Gmail or Yahoo.
+    The link is built BY the Keyvoria server: it carries that server's own
+    client credentials and a one-time code the provider hands back to it.
+    Sending someone to Google's own sign-in page instead would sign them into
+    Google and tell Keyvoria nothing — they would return with no account and
+    no saved progress, having been shown a button that appeared to work.
 
-    Ship with DEFAULT_API_BASE filled in and nobody ever sees this.
+    Ship with DEFAULT_API_BASE filled in and none of this is ever seen.
   */
   if(!serverSet()){
-    return back+
-      '<div class="stack" style="justify-content:center;flex:1">'+
-        '<div class="center"><div class="h1">Sign-in isn\u2019t switched on yet</div>'+
-          '<div class="sub" style="margin-top:6px">Signing in with Gmail or Yahoo needs the '+
-          'Keyvoria server \u2014 that is what holds your account and your progress. Enter its '+
-          'address and both appear right here.</div></div>'+
+    const ask = signinWantsServer
+      ? '<div class="notice"><b>Keyvoria needs its server address first.</b> That is where your '+
+          'account lives \u2014 Gmail and Yahoo hand you back to it once they have checked it is '+
+          'you. Paste it in and both buttons go live.</div>'+
         '<label class="fld"><span class="fldlab">Keyvoria server address</span>'+
           '<input class="tinput" id="signinBase" value="'+esc(S.apiBase||"")+'" '+
           'placeholder="https://keyvoria-api.onrender.com" autocomplete="off" '+
           'spellcheck="false" inputmode="url"></label>'+
-        '<button class="btn block" data-act="signinconnect">Connect</button>'+
+        '<button class="btn block" data-act="signinconnect">Connect</button>'
+      : '<div class="faint" style="text-align:center">Your progress is kept with the email '+
+          'address you pick, so it follows you to any device.</div>';
+
+    const offer = PROVIDERS.map(pr =>
+      '<button class="provider '+pr.id+'" data-act="signin" data-p="'+pr.id+'">'+
+        '<span class="pglyph">'+(pr.id==="google"?"G":"Y!")+'</span>'+
+        '<span class="grow">Sign in through '+providerMail(pr.id)+'</span></button>').join("");
+
+    return back+
+      '<div class="stack" style="justify-content:center;flex:1">'+
+        '<div class="center"><div class="h1">Save your progress</div>'+
+          '<div class="sub" style="margin-top:6px">Use the email address you already have.</div></div>'+
+        '<div class="stack" style="gap:9px;margin-top:6px">'+offer+'</div>'+
+        ask+
         '<button class="link" data-go="home">Keep playing without an account</button>'+
         '<div class="faint" style="text-align:center">Everything in Keyvoria still works without '+
-          'this. Your progress just lives on this device, for as long as the browser keeps it.</div>'+
+          'an account. Your progress just lives on this device, for as long as the browser '+
+          'keeps it.</div>'+
       '</div>';
   }
 
@@ -4729,6 +4751,11 @@ let authProviders = null;     /* null = not asked yet, [] = none configured */
    buttons are real links that go straight there. */
 let authReady = {};
 
+/* Set when someone taps Gmail or Yahoo on a build with no server address. The
+   buttons are always on screen; this is what turns the tap into an
+   explanation rather than nothing happening. */
+let signinWantsServer = false;
+
 async function loadAuthProviders(){
   if(!serverSet()){ authProviders = []; return authProviders; }
   const r = await api("/v1/auth/providers");
@@ -5942,8 +5969,17 @@ document.addEventListener("click", e => {
       go("awaitauth");
       break;
     }
-    /* Fallback for the moment before the URL has arrived. */
-    case "signin": startSignIn(el.dataset.p); break;
+    /* Fallback for the moment before the URL has arrived — and, on a build
+       with no server, the point at which to say why. */
+    case "signin":
+      if(!serverSet()){
+        signinWantsServer = true;
+        render();
+        const sb = document.getElementById("signinBase");
+        if(sb) setTimeout(() => { try{ sb.focus(); }catch(e){} }, 60);
+        break;
+      }
+      startSignIn(el.dataset.p); break;
     case "authcancel":
       stopAuthPoll(); authWait = null; go(signedIn() ? "profile" : "signin"); break;
     case "saveaccount": {
