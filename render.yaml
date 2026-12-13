@@ -13,8 +13,11 @@ services:
   - type: web
     name: keyvoria-api
     runtime: docker
+    # Both relative to the repository root, which is also the build context.
+    # The Dockerfile copies from server/ itself rather than relying on a
+    # context setting — see the note at the top of it.
     dockerfilePath: ./server/Dockerfile
-    dockerContext: ./server
+    dockerContext: .
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV

@@ -63,12 +63,41 @@ anything taking real money, use paid plans.
 The `Dockerfile` is self-contained and takes the same environment variables:
 
 ```bash
-docker build -t keyvoria-api -f server/Dockerfile server
+# From the REPOSITORY ROOT — the Dockerfile copies from server/ itself.
+docker build -t keyvoria-api -f server/Dockerfile .
 docker run -p 8787:8787 --env-file server/.env keyvoria-api
 ```
 
 Fly, Railway, Cloud Run and ECS all take it as-is. The only requirements are a
 public HTTPS URL and the variables below.
+
+### Deploying the web service on its own, without a database
+
+Useful for proving sign-in works before paying for anything: Render asks for a
+card before it will give you Postgres, and the server runs without one.
+
+**New → Web Service** (not Blueprint — Blueprint is what pulls in the
+database), runtime **Docker**, and leave the root-directory and build-context
+fields **alone**. The Dockerfile builds from the repository root on purpose, so
+the defaults are correct; the only field to set is the Dockerfile path,
+`./server/Dockerfile`.
+
+Set `KEYVORIA_SESSION_SECRET` by hand to any long random string. The blueprint
+generates one; a hand-made service has nothing that would, and without it every
+sign-in fails at the last step.
+
+With no `DATABASE_URL` the server keeps everything in memory and says so on
+every boot:
+
+```
+[keyvoria] store: IN-MEMORY (nothing survives a restart)
+[keyvoria] PRODUCTION WITHOUT A DATABASE: paid subscriptions will be lost on the next restart.
+```
+
+Accounts, XP and subscriptions are then gone on every restart — and a free
+service sleeps after a few minutes idle, so they are gone between sessions.
+Adding the database later changes nothing else: the tables build themselves on
+first boot and the OAuth setup carries over.
 
 ## 3. Your API address
 

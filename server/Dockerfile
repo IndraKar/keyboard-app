@@ -1,14 +1,28 @@
 # Keyvoria API. Small on purpose: the only runtime dependency is `pg`.
+#
+# BUILT FROM THE REPOSITORY ROOT, not from server/. Every path below is
+# therefore prefixed with `server/`.
+#
+# This is deliberate. Docker resolves COPY against the build context, and the
+# context is a setting on the host — a field that is easy to miss, is named
+# differently in different places, and interacts with a separate "root
+# directory" field. Getting it wrong produces `"/src": not found`, which does
+# not obviously point at a checkbox three screens back. Building from the root
+# is what every host does by DEFAULT, so this version works when those fields
+# are left alone.
+#
+#   docker build -t keyvoria-api -f server/Dockerfile .
+#
 FROM node:22-alpine
 
 ENV NODE_ENV=production
 WORKDIR /app
 
-# Copy manifests first so a code change does not reinstall dependencies.
-COPY package.json package-lock.json* ./
+# Manifests first, so a code change does not reinstall dependencies.
+COPY server/package.json server/package-lock.json* ./
 RUN npm install --omit=dev --no-audit --no-fund
 
-COPY src ./src
+COPY server/src ./src
 
 # Run as a non-root user: a process that never needs to write to disk should not
 # be able to.
