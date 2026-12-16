@@ -2993,19 +2993,37 @@ function screenSignIn(){
       '</div>';
   }
 
-  /* Asked once per load; until it answers, show the buttons optimistically
-     rather than an empty screen. */
+  /* Until the server has answered, show the buttons rather than an empty
+     screen; the answer usually lands within a moment of opening this. */
   const list = authProviders === null ? PROVIDERS.map(p2 => ({ id:p2.id, label:providerLabel(p2.id) }))
                                       : authProviders;
+
+  /* Could not ask at all — a sleeping free instance, no signal, a wrong
+     address. Saying "not set up" here would send someone to reconfigure a
+     server that is perfectly well configured. */
+  if(authError){
+    return back+
+      '<div class="stack" style="justify-content:center;flex:1">'+
+        '<div class="center"><div class="h1">Can\u2019t reach Keyvoria right now</div>'+
+          '<div class="sub" style="margin-top:6px">The server at <b>'+esc(apiBase())+'</b> did not '+
+          'answer. If it has been quiet for a while it may be waking up, which takes about a '+
+          'minute.</div></div>'+
+        '<button class="btn block" data-act="authrecheck">Try again</button>'+
+        '<button class="link" data-go="home">Keep playing without an account</button>'+
+      '</div>';
+  }
 
   if(authProviders !== null && list.length === 0){
     return back+
       '<div class="stack" style="justify-content:center;flex:1">'+
         '<div class="center"><div class="h1">Sign-in is not set up yet</div>'+
-          '<div class="sub" style="margin-top:6px">The Keyvoria server is reachable, but it has no '+
+          '<div class="sub" style="margin-top:6px">The Keyvoria server answered, but it has no '+
           'Gmail or Yahoo credentials configured, so it cannot create accounts yet.</div></div>'+
         '<div class="notice">Whoever runs the server needs to add <b>GOOGLE_CLIENT_ID</b> / '+
           '<b>GOOGLE_CLIENT_SECRET</b> or the Yahoo pair. See <b>server/DEPLOY.md</b>.</div>'+
+        '<button class="btn block" data-act="authrecheck">Check again</button>'+
+        '<div class="faint" style="text-align:center">Just added them? This checks again without '+
+          'reloading.</div>'+
         '<button class="link" data-go="home">Keep playing without an account</button>'+
       '</div>';
   }
@@ -4741,6 +4759,13 @@ let authWait = null;          /* {provider, url, state} for the waiting screen *
 /* Which providers the server actually has keys for. Asked once; a provider
    with no keys is not shown as a button that cannot work. */
 let authProviders = null;     /* null = not asked yet, [] = none configured */
+let authError = null;         /* "unreachable" | "error" — could not ask at all */
+let authChecking = false;     /* one look at a time, and no render loop */
+let authCheckedAt = 0;
+/* The server's answer can change while someone is looking at this screen —
+   that is exactly what happens when the keys are added mid-session — so the
+   answer is re-asked rather than cached for the life of the page. */
+const AUTH_RECHECK_MS = 10_000;
 
 /* A sign-in started ahead of time, per provider: {url, ticket}.
    The tap has to go STRAIGHT to Google or Yahoo. Asking the server for the
@@ -4757,9 +4782,19 @@ let authReady = {};
 let signinWantsServer = false;
 
 async function loadAuthProviders(){
-  if(!serverSet()){ authProviders = []; return authProviders; }
+  if(!serverSet()){ authProviders = []; authError = null; return authProviders; }
   const r = await api("/v1/auth/providers");
-  authProviders = (r.ok && r.body && Array.isArray(r.body.providers)) ? r.body.providers : [];
+  if(!r.ok){
+    /* Could not ask is NOT the same as "none configured". Latching [] here
+       told people sign-in was unavailable when the server was merely asleep —
+       a free instance takes most of a minute to wake — and the app then never
+       asked again. Staying null means unknown, so the next look re-asks. */
+    authProviders = null;
+    authError = r.status === 0 ? "unreachable" : "error";
+    return authProviders;
+  }
+  authProviders = (r.body && Array.isArray(r.body.providers)) ? r.body.providers : [];
+  authError = null;
   return authProviders;
 }
 
@@ -4776,12 +4811,37 @@ async function prepareSignIn(provider){
   return authReady[provider];
 }
 
-/* Get both ready, then repaint so the buttons become links. */
-async function prepareAllSignIns(){
-  const list = authProviders === null ? await loadAuthProviders() : authProviders;
-  await Promise.all(list.map(p2 => prepareSignIn(p2.id)));
-  if(curScreen === "signin") render();
+/*
+  Make sure the sign-in screen reflects what the server says RIGHT NOW, and
+  that each offered provider has a URL ready to tap.
+
+  This replaces a one-shot cache. The old version asked once per page load and
+  kept the answer forever: configure the server afterwards and the app went on
+  insisting sign-in was unavailable until the page was reloaded, with nothing
+  on screen suggesting that would help.
+*/
+async function ensureSignInReady(force){
+  if(authChecking) return;                  /* also what stops render() looping */
+  authChecking = true;
+  const before = JSON.stringify([authProviders, authError, Object.keys(authReady).sort()]);
+  try{
+    const stale = force || authProviders === null || authProviders.length === 0
+               || (Date.now() - authCheckedAt) > AUTH_RECHECK_MS;
+    if(stale){
+      await loadAuthProviders();
+      authCheckedAt = Date.now();
+    }
+    const list = authProviders || [];
+    await Promise.all(list.filter(p2 => !authReady[p2.id]).map(p2 => prepareSignIn(p2.id)));
+  } finally {
+    authChecking = false;
+  }
+  const after = JSON.stringify([authProviders, authError, Object.keys(authReady).sort()]);
+  if(curScreen === "signin" && before !== after) render();
 }
+
+/* Kept as the old name for the few callers that just want it readied. */
+const prepareAllSignIns = () => ensureSignInReady(false);
 
 function stopAuthPoll(){
   if(authPoll){ clearTimeout(authPoll); authPoll = null; }
@@ -5596,10 +5656,10 @@ function renderScreen(){
   }
   /* Get the authorize URLs in hand so the provider buttons are links, not a
      round trip the tap has to wait for. */
-  if(curScreen === "signin" && serverSet() && !signedIn()){
-    const want = (authProviders || PROVIDERS).map(p2 => p2.id);
-    if(want.some(id => !authReady[id])) prepareAllSignIns();
-  }
+  /* An empty array is TRUTHY in JavaScript, so `authProviders || PROVIDERS`
+     left `want` empty once the server had answered "none", `.some()` on it was
+     false, and nothing was ever re-checked. */
+  if(curScreen === "signin" && serverSet() && !signedIn()) ensureSignInReady(false);
   if(curScreen === "compmatch" && comp && comp.game === "reading"){
     /* Reading race only: it is the one Competition game played on the keyboard.
        Chord Race and the Key Signature Race answer with buttons and have no
@@ -5942,6 +6002,11 @@ document.addEventListener("click", e => {
         danger: true,
         onYes: deleteAccount
       });
+      break;
+    case "authrecheck":
+      authError = null; authProviders = null; authReady = {};
+      render();
+      ensureSignInReady(true);
       break;
     case "signinconnect": {
       const inp = document.getElementById("signinBase");
