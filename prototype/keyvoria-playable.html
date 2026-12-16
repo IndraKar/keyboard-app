@@ -2998,6 +2998,18 @@ function screenSignIn(){
   const list = authProviders === null ? PROVIDERS.map(p2 => ({ id:p2.id, label:providerLabel(p2.id) }))
                                       : authProviders;
 
+  /* Still waiting, and long enough that the host is probably starting up. */
+  if(authWaking){
+    return back+
+      '<div class="stack" style="justify-content:center;flex:1">'+
+        '<div class="center"><div class="h1">Waking Keyvoria up\u2026</div>'+
+          '<div class="sub" style="margin-top:6px">The server sleeps when nobody has used it for '+
+          'a while. Starting it again takes up to a minute \u2014 this only happens on the first '+
+          'visit after a quiet spell.</div></div>'+
+        '<button class="link" data-go="home">Keep playing without an account</button>'+
+      '</div>';
+  }
+
   /* Could not ask at all — a sleeping free instance, no signal, a wrong
      address. Saying "not set up" here would send someone to reconfigure a
      server that is perfectly well configured. */
@@ -3006,8 +3018,8 @@ function screenSignIn(){
       '<div class="stack" style="justify-content:center;flex:1">'+
         '<div class="center"><div class="h1">Can\u2019t reach Keyvoria right now</div>'+
           '<div class="sub" style="margin-top:6px">The server at <b>'+esc(apiBase())+'</b> did not '+
-          'answer. If it has been quiet for a while it may be waking up, which takes about a '+
-          'minute.</div></div>'+
+          'answer in time. If it has been quiet for a while it may still be starting \u2014 give '+
+          'it a few seconds and try once more.</div></div>'+
         '<button class="btn block" data-act="authrecheck">Try again</button>'+
         '<button class="link" data-go="home">Keep playing without an account</button>'+
       '</div>';
@@ -4760,6 +4772,25 @@ let authWait = null;          /* {provider, url, state} for the waiting screen *
    with no keys is not shown as a button that cannot work. */
 let authProviders = null;     /* null = not asked yet, [] = none configured */
 let authError = null;         /* "unreachable" | "error" — could not ask at all */
+let authWaking = false;       /* the request is slow: the host is probably waking */
+
+/*
+  How long to wait for the server to answer a sign-in request.
+
+  Twelve seconds — the default for ordinary calls — is shorter than a free
+  instance takes to WAKE. Render's own dashboard says a sleeping service
+  "can delay requests by 50 seconds or more", so on the first visit after a
+  quiet spell the app gave up before the server had finished starting and
+  reported it as unreachable. It could never succeed on a cold start, and the
+  message blamed the server for something the app was doing.
+
+  Routine calls keep the short timeout: a progress save that hangs for a
+  minute is worse than one that fails and retries. This longer one is only for
+  the handful of calls a person is actively waiting on.
+*/
+const WAKE_TIMEOUT_MS = 75_000;
+/* After this long, say what is happening rather than appear frozen. */
+const WAKE_NOTICE_MS = 2_500;
 let authChecking = false;     /* one look at a time, and no render loop */
 let authCheckedAt = 0;
 /* The server's answer can change while someone is looking at this screen —
@@ -4783,7 +4814,14 @@ let signinWantsServer = false;
 
 async function loadAuthProviders(){
   if(!serverSet()){ authProviders = []; authError = null; return authProviders; }
-  const r = await api("/v1/auth/providers");
+  /* Tell the player the host is waking rather than leaving a dead screen. */
+  const notice = setTimeout(() => {
+    authWaking = true;
+    if(curScreen === "signin") render();
+  }, WAKE_NOTICE_MS);
+  const r = await api("/v1/auth/providers", { timeoutMs: WAKE_TIMEOUT_MS });
+  clearTimeout(notice);
+  authWaking = false;
   if(!r.ok){
     /* Could not ask is NOT the same as "none configured". Latching [] here
        told people sign-in was unavailable when the server was merely asleep —
@@ -4802,7 +4840,8 @@ async function loadAuthProviders(){
    one short-lived pending record on the server, swept after ten minutes. */
 async function prepareSignIn(provider){
   if(!serverSet()) return null;
-  const r = await api("/v1/auth/" + provider + "/start", { method:"POST" });
+  const r = await api("/v1/auth/" + provider + "/start",
+                      { method:"POST", timeoutMs: WAKE_TIMEOUT_MS });
   if(!r.ok || !r.body || !r.body.url){
     authReady[provider] = { error: (r.body && r.body.error) || "unreachable" };
     return null;
@@ -4859,7 +4898,8 @@ async function startSignIn(provider){
   authWait = { provider: provider, url: null, state: "starting", error: null };
   go("awaitauth");
 
-  const r = await api("/v1/auth/" + provider + "/start", { method:"POST" });
+  const r = await api("/v1/auth/" + provider + "/start",
+                      { method:"POST", timeoutMs: WAKE_TIMEOUT_MS });
   if(!r.ok || !r.body || !r.body.url){
     if(win){ try{ win.close(); }catch(e){} }
     const why = r.body && r.body.error;
@@ -6004,7 +6044,7 @@ document.addEventListener("click", e => {
       });
       break;
     case "authrecheck":
-      authError = null; authProviders = null; authReady = {};
+      authError = null; authProviders = null; authReady = {}; authWaking = false;
       render();
       ensureSignInReady(true);
       break;
