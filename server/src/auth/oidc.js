@@ -60,6 +60,45 @@ export const PROVIDERS = {
 export const PROVIDER_IDS = Object.keys(PROVIDERS);
 
 /**
+ * Does this look like a real client id, or like a placeholder someone pasted?
+ *
+ * This exists because it happened. A deployment ran for days with
+ * GOOGLE_CLIENT_ID set to the literal string "...apps.googleusercontent.com" —
+ * copied out of written instructions where the leading "..." meant "the long
+ * part goes here". Everything downstream looked healthy: the server reported
+ * sign-in configured, /v1/auth/providers listed Google, the app drew the
+ * button and built a correct authorize URL. The only sign of trouble was an
+ * "invalid_client" page at Google, after the person had already left the app.
+ *
+ * A credential that is obviously not a credential should be caught at boot, by
+ * the one process that can see it, not by the user at the end of a redirect.
+ */
+export function checkClientId(provider, clientId) {
+  const id = String(clientId || "");
+  if (!id) return { ok: false, reason: "missing" };
+  if (/^\.{2,}|\.{3}/.test(id)) {
+    return { ok: false, reason: "placeholder",
+             message: `contains "..." — this looks like placeholder text from instructions, not the real id` };
+  }
+  if (provider === "google") {
+    if (!id.endsWith(".apps.googleusercontent.com")) {
+      return { ok: false, reason: "shape",
+               message: "a Google client id ends with .apps.googleusercontent.com" };
+    }
+    /* Real ones are a numeric project prefix, a dash, a long random part, then
+       the suffix — comfortably over 50 characters. */
+    if (id.length < 50 || !/^\d+-[A-Za-z0-9_]+\.apps\.googleusercontent\.com$/.test(id)) {
+      return { ok: false, reason: "shape",
+               message: `is ${id.length} characters; a real one is about 70 and starts with digits and a dash` };
+    }
+  }
+  if (provider === "yahoo" && id.length < 20) {
+    return { ok: false, reason: "shape", message: `is only ${id.length} characters` };
+  }
+  return { ok: true };
+}
+
+/**
  * Point a provider at somewhere else. Exists so the whole flow can be driven
  * end to end against a stand-in identity provider in a browser — the only way
  * to prove the app's half works without a Google account and a public URL.

@@ -15,7 +15,7 @@ import { generateKeyPairSync, createSign, createHash } from "node:crypto";
 import { createApp } from "../src/http/app.js";
 import { createMemoryStore } from "../src/store/memory.js";
 import { createMatchmaker } from "../src/competition/matchmaking.js";
-import { createOidc, PROVIDERS, authorizeUrl, pkcePair } from "../src/auth/oidc.js";
+import { createOidc, PROVIDERS, authorizeUrl, pkcePair, checkClientId } from "../src/auth/oidc.js";
 import { createAuthFlow } from "../src/auth/pending.js";
 import { createJwks, verifyIdToken } from "../src/auth/jwt.js";
 import { verifyToken } from "../src/http/tokens.js";
@@ -384,4 +384,32 @@ test("pending logins expire and are swept", () => {
   flow.fulfil(ticket, { token: "tok", user: {} });
   t += 6 * 60_000;
   assert.equal(flow.collect(ticket).status, "pending", "an uncollected result must expire too");
+});
+
+/* ------------------------------------------------- credentials that are not */
+
+test("a placeholder pasted in place of a client id is caught at boot", () => {
+  /* This is not hypothetical. A deployment ran with GOOGLE_CLIENT_ID set to
+     the literal "...apps.googleusercontent.com", copied from written
+     instructions where the "..." meant "the long part goes here". Every
+     downstream check passed — the server reported sign-in configured, the app
+     drew the button, the authorize URL was well formed — and the only symptom
+     was an "invalid_client" page at Google, after the person had left. */
+  const bad = checkClientId("google", "...apps.googleusercontent.com");
+  assert.equal(bad.ok, false);
+  assert.equal(bad.reason, "placeholder");
+  assert.match(bad.message, /placeholder/);
+
+  assert.equal(checkClientId("google", "GOCSPX-...").ok, false, "a secret's placeholder too");
+  assert.equal(checkClientId("google", "").reason, "missing");
+  assert.equal(checkClientId("google", "nonsense").ok, false, "wrong shape entirely");
+  assert.equal(checkClientId("google", "abc.apps.googleusercontent.com").ok, false,
+    "right suffix, but far too short to be real");
+});
+
+test("a real-shaped client id is accepted", () => {
+  const real = "669919545951-su15s79bv4j9vevf5f771ovf6p0hol4q.apps.googleusercontent.com";
+  assert.equal(checkClientId("google", real).ok, true);
+  assert.equal(checkClientId("yahoo", "dj0yJmk9abcdefghijklmnop").ok, true);
+  assert.equal(checkClientId("yahoo", "tiny").ok, false);
 });

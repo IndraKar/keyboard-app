@@ -19,7 +19,7 @@ import { createPostgresStore } from "../store/postgres.js";
 import { runMigrations } from "../store/migrate.js";
 import { createMatchmaker } from "../competition/matchmaking.js";
 import { createStripe } from "../billing/stripe.js";
-import { createOidc, PROVIDER_IDS, overrideProviderEndpoints } from "../auth/oidc.js";
+import { createOidc, PROVIDER_IDS, overrideProviderEndpoints, checkClientId } from "../auth/oidc.js";
 import { createAuthFlow } from "../auth/pending.js";
 import { loadWebApp } from "./webapp.js";
 
@@ -104,6 +104,16 @@ for (const id of PROVIDER_IDS) {
   if ((c.clientId || c.clientSecret) && !(c.clientId && c.clientSecret)) {
     console.warn(`[keyvoria] ${id} sign-in is half-configured: ` +
       `${c.clientId ? "client id set, SECRET MISSING" : "secret set, CLIENT ID MISSING"}. It stays off.`);
+  }
+  /* A credential that is plainly not a credential, caught here rather than by
+     the player at an "invalid_client" page after leaving the app. */
+  if (c.clientId) {
+    const v = checkClientId(id, c.clientId);
+    if (!v.ok && v.reason !== "missing") {
+      console.error(`[keyvoria] ${id.toUpperCase()}_CLIENT_ID DOES NOT LOOK REAL: it ${v.message}.`);
+      console.error(`[keyvoria]   Sign-in will fail at ${id} with "invalid_client". ` +
+        `Copy the whole value from the provider's console, not an abbreviation of it.`);
+    }
   }
 }
 
