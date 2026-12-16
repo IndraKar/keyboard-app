@@ -6,6 +6,8 @@
 assets
 docs
 prototype
+# ...except the app page itself, which the server serves at /.
+!prototype/keyvoria-playable.html
 server/test
 server/node_modules
 server/DEPLOY.md

@@ -28,6 +28,7 @@ import { GAMES, MAX_PLAYERS, MIN_PLAYERS, publicView, resolve, submitAnswer, MAT
 import { normaliseCode, CODE_LENGTH } from "../competition/matchmaking.js";
 import { validateDisplayName, validateAvatar, displayNameFor,
          MAX_AVATAR_BYTES, MAX_DISPLAY_NAME } from "../auth/profile.js";
+import { pageFor } from "./webapp.js";
 import { verifyToken, issueToken } from "./tokens.js";
 import { STATUS } from "../billing/subscription.js";
 import { mergeProgress, normaliseProgress, MAX_PROGRESS_BYTES } from "../progress/merge.js";
@@ -193,6 +194,7 @@ export function createApp({
   store,
   matchmaker,
   stripe = null,          // createStripe(...) in production; null disables checkout
+  webApp = null,          // loadWebApp(...) — the app page, served from this origin
   oidc = null,            // createOidc(...) in production; null disables sign-in
   authFlow = null,        // createAuthFlow(...) — in-flight logins
   config = {},
@@ -281,6 +283,40 @@ export function createApp({
 
     try {
       // ------------------------------------------------------------- public
+      /*
+         The app itself, at the root.
+
+         Serving it from here is what makes the whole thing work: a browser
+         only lets a page call the origin it came from, so the page and the
+         API have to share one. Opened anywhere else, every API call is
+         refused by the browser's content policy before it is sent.
+      */
+      if (method === "GET" && !webApp && (url.pathname === "/" || url.pathname === "/index.html")) {
+        /* No page bundled: say so plainly. Falling through to the auth gate
+           made the first URL anyone types answer 401, which reads as "you are
+           not allowed" rather than "there is nothing here". */
+        return send(res, 404, { error: "no_app_page", message: "This server runs the Keyvoria API only." });
+      }
+
+      if (method === "GET" && webApp && (url.pathname === "/" || url.pathname === "/index.html")) {
+        const { html, etag } = pageFor(webApp, publicBase(req));
+        if ((req.headers["if-none-match"] || "") === etag) {
+          res.writeHead(304, { etag });
+          return res.end();
+        }
+        res.writeHead(200, {
+          "content-type": "text/html; charset=utf-8",
+          "content-length": Buffer.byteLength(html),
+          etag,
+          /* Revalidate every time: a deploy must reach people immediately,
+             and the 304 above makes that cheap. */
+          "cache-control": "no-cache",
+          "x-content-type-options": "nosniff",
+          "referrer-policy": "same-origin",
+        });
+        return res.end(html);
+      }
+
       if (method === "GET" && url.pathname === "/health") {
         return send(res, 200, { ok: true, service: "keyvoria", milestones: ["M7", "M7a"] });
       }

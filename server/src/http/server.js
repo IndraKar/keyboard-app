@@ -21,6 +21,7 @@ import { createMatchmaker } from "../competition/matchmaking.js";
 import { createStripe } from "../billing/stripe.js";
 import { createOidc, PROVIDER_IDS, overrideProviderEndpoints } from "../auth/oidc.js";
 import { createAuthFlow } from "../auth/pending.js";
+import { loadWebApp } from "./webapp.js";
 
 const PORT = Number(process.env.PORT || 8787);
 const DEV_AUTH = process.env.KEYVORIA_DEV_AUTH === "1";
@@ -106,9 +107,16 @@ for (const id of PROVIDER_IDS) {
   }
 }
 
+// ------------------------------------------------------------------- the app
+// Served from this origin so the page can actually call this API; see webapp.js.
+const webApp = await loadWebApp();
+banner.push(webApp ? `app page: served at / (${Math.round(webApp.bytes / 1024)}KB)`
+                   : "app page: not bundled (API only)");
+
 const app = createApp({
   store,
   stripe,
+  webApp,
   oidc,
   authFlow,
   matchmaker: createMatchmaker(),

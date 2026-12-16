@@ -24,6 +24,11 @@ RUN npm install --omit=dev --no-audit --no-fund
 
 COPY server/src ./src
 
+# The app page, served from this origin. A browser only lets a page call the
+# origin it was served from, so shipping it with the API is what makes the
+# app's own requests possible at all.
+COPY prototype/keyvoria-playable.html ./public/keyvoria.html
+
 # Run as a non-root user: a process that never needs to write to disk should not
 # be able to.
 USER node

@@ -99,6 +99,31 @@ service sleeps after a few minutes idle, so they are gone between sessions.
 Adding the database later changes nothing else: the tables build themselves on
 first boot and the OAuth setup carries over.
 
+### The app is served by this server
+
+Open the service's own URL in a browser and you get Keyvoria itself, already
+pointed at that server. There is no address to paste and no second host to
+set up.
+
+That is not a convenience — it is the only arrangement that works. A browser
+lets a page call the origin it was served from and nothing else unless that
+other origin opts in, and a page opened somewhere restrictive (a claude.ai
+artifact, whose policy is `connect-src 'self'`) has every API call refused
+before it is sent:
+
+```
+Refused to connect ... violates the document's Content Security Policy
+```
+
+No change to the app can get around that; the page and the API have to share
+an origin. So the Docker image carries `prototype/keyvoria-playable.html` and
+the server serves it at `/`, rewriting its `DEFAULT_API_BASE` to the origin
+the request arrived on.
+
+Share **`https://your-api-host/`** with players. The artifact link remains
+useful for looking at the app, but sign-in, progress and Competition only work
+from the server's own URL.
+
 ## 3. Your API address
 
 Render gives the service a URL like `https://keyvoria-api.onrender.com`. Check
