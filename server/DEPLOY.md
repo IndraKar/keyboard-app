@@ -147,7 +147,7 @@ That URL is what Stripe posts to in step 5 and what goes into the app in step 7.
 | `STRIPE_SECRET_KEY` | `sk_test_…` from step 1 |
 | `STRIPE_PRICE_ID` | `price_…` from step 1 |
 | `STRIPE_WEBHOOK_SECRET` | step 5 |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | step 4a — without both, Google sign-in is off |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | step 4a. Paste the WHOLE value. A Google client id is about 70 characters, like `123456789012-abcdefg.apps.googleusercontent.com`. Writing it shortened anywhere invites pasting the abbreviation, which Google rejects as `invalid_client`. |
 | `YAHOO_CLIENT_ID` / `YAHOO_CLIENT_SECRET` | step 4a — without both, Yahoo sign-in is off |
 | `KEYVORIA_ALLOWED_ORIGIN` | your site's origin, e.g. `https://keyvoria.com` |
 | `KEYVORIA_SUCCESS_URL` | where Stripe returns after payment |
@@ -243,6 +243,7 @@ Work down this list; it is in the order things actually go wrong.
 | **Sign-in is not set up yet** | The server answered, but has no `GOOGLE_CLIENT_ID`/`SECRET` or `YAHOO_` pair. Check `curl <url>/v1/auth/providers`. |
 | Only one of the two buttons | That provider has both variables; the other has one or neither. A provider with half a client is deliberately left off. |
 | Button opens the provider, then **"Sign-in could not be completed"** | The exchange failed. The server logs the real reason — usually `redirect_uri_mismatch`, meaning the URI registered in the console is not character-for-character the one below. |
+| Google: **The OAuth client was not found** / `invalid_client` | `GOOGLE_CLIENT_ID` is not a real client id — most often an abbreviation pasted from instructions instead of the full value. The boot log now says so outright. |
 | Google says **Error 403: access_denied** | The consent screen is in *Testing* and this address is not on the test-user list. Add it, or **Publish app**. |
 | Signs in, then signs straight back out | No `KEYVORIA_SESSION_SECRET`. The server warns about this on every boot. |
 
