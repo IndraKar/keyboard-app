@@ -949,6 +949,10 @@ const initials = () => {
    A picture is a data URL on the account, so it follows the player to any
    device the way the name does. Presets are drawn rather than stored, so
    choosing one costs nothing and always looks right in both themes. */
+/* Matches MAX_DISPLAY_NAME on the server; the two have to agree or the app
+   accepts a name the account will not keep. */
+const NAME_MAX = 24;
+
 const AVATAR_PRESETS = [
   { id:"keys",   glyph:"\u{1F3B9}", bg:"#2a1c10" },
   { id:"note",   glyph:"\u{1F3B5}", bg:"#10221c" },
@@ -2102,14 +2106,38 @@ function flashKey(m, cls, ms){
 }
 
 const KEYMAP = {a:0,w:1,s:2,e:3,d:4,f:5,t:6,g:7,y:8,h:9,u:10,j:11,k:12,o:13,l:14,p:15,";":16};
+/*
+  Is the player typing into something, rather than playing?
+
+  The letter keys are piano keys, and the handler below calls preventDefault()
+  on them. Without this check that happened everywhere, including inside text
+  fields: typing a name silently lost every a, e, s, f, g, h, j, y — "José
+  Müller" arrived as "oé Müllr" — and the letters that vanished were exactly
+  the ones that are notes. It was worse in the room-code box, because S, D, F,
+  G, H, J, K, L and P are all in the code alphabet, so a friend's code could
+  not be typed in full.
+
+  Checked on the event's target rather than a flag we maintain, so it is right
+  for every field in the app, including ones added later.
+*/
+function isTypingInto(el){
+  if(!el || !el.tagName) return false;
+  const tag = el.tagName.toUpperCase();
+  if(tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  return !!el.isContentEditable;
+}
+
 document.addEventListener("keydown", e => {
   if(e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if(isTypingInto(e.target)) return;         /* they are writing, not playing */
   const off = KEYMAP[e.key.toLowerCase()];
   if(off === undefined) return;
   const m = 60 + off;                       /* middle C, in range on both keyboards */
   if(m >= kbLo() && m <= kbHi()){ e.preventDefault(); userNoteOn(m); }
 });
 document.addEventListener("keyup", e => {
+  /* Deliberately NOT skipped for text fields: a note started before focus
+     moved into one still has to be released, or it sounds forever. */
   const off = KEYMAP[e.key.toLowerCase()];
   if(off === undefined) return;
   userNoteOff(60 + off);
@@ -3165,8 +3193,12 @@ function screenAccount(){
         '<div class="faint" style="margin-bottom:10px">This is what other players see in a room '+
           'and on the leaderboards. It does not have to be your real name.</div>'+
         '<input class="tinput" id="accNick" value="'+esc(chosen)+'" '+
-          'placeholder="'+esc(a.name || "Pick a name")+'" maxlength="24" '+
+          'placeholder="'+esc(a.name || "Pick a name")+'" maxlength="'+NAME_MAX+'" '+
           'autocomplete="off" spellcheck="false">'+
+        /* A field that simply stops accepting keys reads as broken. Saying how
+           much room is left turns that into an ordinary limit. */
+        '<div class="faint" style="text-align:right;margin-top:5px" id="nickLeft">'+
+          (NAME_MAX - chosen.length)+' left</div>'+
         '<button class="btn block" style="margin-top:10px" data-act="savenick">Save name</button>'+
         (chosen ? '' : '<div class="faint" style="margin-top:9px">Right now you appear as <b>'+
           esc(a.name || "Keyvoria player")+'</b>, the name on your '+prov+' account.</div>')+
@@ -5662,13 +5694,19 @@ function renderScreen(){
       }
     });
     const nick = document.getElementById("accNick");
-    if(nick) nick.addEventListener("keydown", ev => {
-      if(ev.key === "Enter"){
-        ev.preventDefault();
-        const b = document.querySelector('[data-act="savenick"]');
-        if(b) b.click();
-      }
-    });
+    if(nick){
+      const left = document.getElementById("nickLeft");
+      const tick = () => { if(left) left.textContent = (NAME_MAX - nick.value.length) + " left"; };
+      nick.addEventListener("input", tick);
+      tick();
+      nick.addEventListener("keydown", ev => {
+        if(ev.key === "Enter"){
+          ev.preventDefault();
+          const b = document.querySelector('[data-act="savenick"]');
+          if(b) b.click();
+        }
+      });
+    }
   }
   if(curScreen === "signin"){
     const sb = document.getElementById("signinBase");
