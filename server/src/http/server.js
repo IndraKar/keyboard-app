@@ -86,10 +86,35 @@ if (process.env.STRIPE_SECRET_KEY) {
 const envCredential = (name) => {
   const raw = process.env[name];
   if (raw === undefined || raw === null) return null;
-  const clean = String(raw).trim();
-  if (clean !== String(raw)) {
+  let clean = String(raw).trim();
+
+  /*
+    Quotes around the value.
+
+    These are copied out of a JSON file, where the value is written
+    "client_secret": "GOCSPX-..." — and a selection that takes the quotes with
+    it looks perfectly right in a dashboard field. The provider receives a
+    value that starts with a quote character and rejects the pair as
+    invalid_client, which says nothing about quotes.
+
+    No OAuth client id or secret from Google or Yahoo contains a quote, so a
+    matched pair around the whole value can only be a copying artefact.
+  */
+  const quoted = /^(["'])(.*)\1$/s.exec(clean);
+  if (quoted) {
+    clean = quoted[2].trim();
+    console.warn(`[keyvoria] ${name} was wrapped in ${quoted[1] === '"' ? "double" : "single"} ` +
+      `quotes, which were removed. Copied from a JSON file, the quotes are part of the file, ` +
+      `not part of the value.`);
+  } else if (clean !== String(raw)) {
     console.warn(`[keyvoria] ${name} had whitespace around it, which was removed. ` +
       `Untrimmed, the provider would have rejected it as invalid_client.`);
+  }
+
+  /* A whole JSON fragment pasted in, rather than the value out of it. */
+  if (/^\{|client_secret|client_id"\s*:/.test(clean)) {
+    console.error(`[keyvoria] ${name} looks like a piece of the JSON file rather than the value ` +
+      `inside it. Paste only what is between the quotes after "${name.toLowerCase()}".`);
   }
   return clean || null;
 };
