@@ -413,3 +413,37 @@ test("a real-shaped client id is accepted", () => {
   assert.equal(checkClientId("yahoo", "dj0yJmk9abcdefghijklmnop").ok, true);
   assert.equal(checkClientId("yahoo", "tiny").ok, false);
 });
+
+test("the callback page says whose problem the failure is", async () => {
+  /* "Could not verify that sign-in" covered a wrong client secret, an expired
+     code and a clock that is out. The reader cannot act on that, and neither
+     can the operator without going to find the logs. What a reader needs is
+     whether trying again can possibly help. */
+  const idp = makeIdp();
+  const cases = [
+    // Google rejecting OUR credentials: nothing the person can do.
+    [{ ok: false, status: 401, payload: { error: "invalid_client" } },
+     /not set up correctly/i, /will not help/i],
+    // A code already spent or too old: trying again is exactly the fix.
+    [{ ok: false, status: 400, payload: { error: "invalid_grant" } },
+     /expired/i, /start again/i],
+    // Anything unrecognised keeps the old, honest wording.
+    [{ ok: false, status: 500, payload: { error: "server_hiccup" } },
+     /could not be completed/i, /try again/i],
+  ];
+
+  for (const [reply, titleRe, bodyRe] of cases) {
+    const { app, live } = buildApp(idp, {
+      makeFetchImpl: (l) => makeFetch(idp, { live: l, onToken: async () => reply }),
+    });
+    const s = await serve(app);
+    try {
+      const { cb } = await signInOnce(s, live);
+      assert.equal(cb.status, 400);
+      assert.match(cb.text, titleRe);
+      assert.match(cb.text, bodyRe);
+      // Whatever went wrong, the page never carries a credential or a token.
+      assert.doesNotMatch(cb.text, /GOCSPX|client_secret|eyJ/);
+    } finally { await s.close(); }
+  }
+});

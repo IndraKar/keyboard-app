@@ -475,12 +475,34 @@ export function createApp({
             nonce: rec.nonce,
           });
         } catch (e) {
-          /* Logged for the operator; the page stays vague, because the detail
-             is about our configuration, not about this person. */
           console.error("[keyvoria] sign-in failed:", e.message);
           authFlow.reject(rec.ticket, "verification_failed");
-          return sendHtml(res, 400, authPage("Sign-in could not be completed",
-            "Keyvoria could not verify that sign-in. Close this window and try again."));
+          /*
+            Say WHICH kind of failure it was.
+
+            "Could not verify that sign-in" was true and useless: it covers a
+            wrong client secret, an expired code and a clock that is out, and
+            the person reading it cannot tell which — nor can the person who
+            set the server up, without going to find the logs. The distinction
+            that matters to a reader is whether this is their problem (try
+            again) or ours (nothing they do will help), so the page says that
+            much. No secret or token is ever named; the detail stays in the log.
+          */
+          const why = String(e.message || "");
+          const serverSide = /invalid_client|unauthorized_client|not configured|no id_token/i.test(why);
+          const stale = /invalid_grant|expired|nonce|already/i.test(why);
+          const [title, body] = serverSide
+            ? ["Keyvoria is not set up correctly",
+               "Google would not accept this server's own credentials, so sign-in cannot " +
+               "complete. Nothing is wrong with your account, and trying again will not help " +
+               "until whoever runs this server fixes it."]
+            : stale
+              ? ["That sign-in has expired",
+                 "Sign-in links can only be used once, and not long after they are made. " +
+                 "Close this window and start again."]
+              : ["Sign-in could not be completed",
+                 "Keyvoria could not verify that sign-in. Close this window and try again."];
+          return sendHtml(res, 400, authPage(title, body));
         }
 
         if (!sessionSecret) {

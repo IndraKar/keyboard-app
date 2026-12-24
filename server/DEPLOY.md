@@ -244,6 +244,7 @@ Work down this list; it is in the order things actually go wrong.
 | Only one of the two buttons | That provider has both variables; the other has one or neither. A provider with half a client is deliberately left off. |
 | Button opens the provider, then **"Sign-in could not be completed"** | The exchange failed. The server logs the real reason — usually `redirect_uri_mismatch`, meaning the URI registered in the console is not character-for-character the one below. |
 | Google: **The OAuth client was not found** / `invalid_client` | `GOOGLE_CLIENT_ID` is not a real client id — most often an abbreviation pasted from instructions instead of the full value. The boot log now says so outright. |
+| Google signs you in, then Keyvoria says **not set up correctly** | The client id was accepted but `GOOGLE_CLIENT_SECRET` was not — usually the abbreviation `GOCSPX-...` pasted instead of the full secret, or a secret from a different OAuth client. The log line is `[keyvoria] sign-in failed: ... invalid_client`. |
 | Google says **Error 403: access_denied** | The consent screen is in *Testing* and this address is not on the test-user list. Add it, or **Publish app**. |
 | Signs in, then signs straight back out | No `KEYVORIA_SESSION_SECRET`. The server warns about this on every boot. |
 
