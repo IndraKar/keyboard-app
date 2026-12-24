@@ -72,16 +72,55 @@ if (process.env.STRIPE_SECRET_KEY) {
 // A provider is offered only when BOTH halves of its client are present. Half a
 // client is worse than none: the button appears, the consent screen loads, and
 // the failure lands at the exchange, where the user can do nothing about it.
+/*
+  Trimmed, and loudly.
+
+  These values are pasted into a hosting dashboard by hand, and a trailing
+  space or newline rides along more often than anyone expects. It is invisible
+  in the dashboard, invisible in the value's length as shown, and it is sent to
+  the provider verbatim — where it comes back as `invalid_client`, which reads
+  as "your credentials are wrong" rather than "your credentials have a space on
+  the end". Trimming costs nothing; saying that we trimmed costs nothing and
+  tells whoever pasted it what happened.
+*/
+const envCredential = (name) => {
+  const raw = process.env[name];
+  if (raw === undefined || raw === null) return null;
+  const clean = String(raw).trim();
+  if (clean !== String(raw)) {
+    console.warn(`[keyvoria] ${name} had whitespace around it, which was removed. ` +
+      `Untrimmed, the provider would have rejected it as invalid_client.`);
+  }
+  return clean || null;
+};
+
 const oauthClients = {
   google: {
-    clientId: process.env.GOOGLE_CLIENT_ID || null,
-    clientSecret: process.env.GOOGLE_CLIENT_SECRET || null,
+    clientId: envCredential("GOOGLE_CLIENT_ID"),
+    clientSecret: envCredential("GOOGLE_CLIENT_SECRET"),
   },
   yahoo: {
-    clientId: process.env.YAHOO_CLIENT_ID || null,
-    clientSecret: process.env.YAHOO_CLIENT_SECRET || null,
+    clientId: envCredential("YAHOO_CLIENT_ID"),
+    clientSecret: envCredential("YAHOO_CLIENT_SECRET"),
   },
 };
+
+/* The two halves must come from the SAME OAuth client. A Google client id
+   carries its project number before the dash, so an id and a secret created
+   under different clients is at least partly detectable — and it is a real
+   mistake, made by anyone who created a second client after a first attempt
+   went wrong. There is nothing in the secret to compare it against, so this
+   can only say what to check. */
+if (oauthClients.google.clientId && oauthClients.google.clientSecret) {
+  const secret = oauthClients.google.clientSecret;
+  if (!/^GOCSPX-/.test(secret)) {
+    console.error("[keyvoria] GOOGLE_CLIENT_SECRET does not start with GOCSPX- — " +
+      "that is not a Google client secret. Sign-in will fail with invalid_client.");
+  } else if (secret.length < 30) {
+    console.error(`[keyvoria] GOOGLE_CLIENT_SECRET is only ${secret.length} characters; ` +
+      "a real one is about 35. Sign-in will fail with invalid_client.");
+  }
+}
 /* Test-only: redirect a provider at a stand-in. Loudly announced, because a
    server running with this set is not talking to Google. */
 for (const id of PROVIDER_IDS) {
