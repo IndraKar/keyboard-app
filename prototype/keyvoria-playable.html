@@ -3038,6 +3038,24 @@ function screenSignIn(){
       '</div>';
   }
 
+  /* The page is not allowed to reach the server at all. Nothing here can fix
+     that, so the only useful thing is the address that does work. */
+  if(authError === "blocked" || apiBlockedHere){
+    const home = apiBase();
+    return back+
+      '<div class="stack" style="justify-content:center;flex:1">'+
+        '<div class="center"><div class="h1">This is a preview</div>'+
+          '<div class="sub" style="margin-top:6px">This copy of Keyvoria is not allowed to reach '+
+          'its server, so it cannot sign you in or save anything. Everything still plays \u2014 '+
+          'but accounts, saved progress and Competition need the real site.</div></div>'+
+        (home ? '<a class="btn block" href="'+esc(home)+'" target="_blank" rel="noopener noreferrer">'+
+                  'Open the real Keyvoria</a>'+
+                '<div class="faint" style="text-align:center">'+esc(home)+'</div>'
+              : '')+
+        '<button class="link" data-go="home">Keep playing here without an account</button>'+
+      '</div>';
+  }
+
   /* Could not ask at all — a sleeping free instance, no signal, a wrong
      address. Saying "not set up" here would send someone to reconfigure a
      server that is perfectly well configured. */
@@ -4807,6 +4825,31 @@ let authError = null;         /* "unreachable" | "error" — could not ask at al
 let authWaking = false;       /* the request is slow: the host is probably waking */
 
 /*
+  The page itself is forbidden from reaching the server.
+
+  Keyvoria is also published as a preview that runs inside a sandbox whose
+  policy is `connect-src 'self'`. There, every call to the API is refused by
+  the browser BEFORE it is sent — the request never leaves, so it looks
+  exactly like a server that is down, and the app told people their own
+  healthy server "did not answer". Nothing they could do would help, because
+  the page was never allowed to ask.
+
+  The browser announces this: a blocked request fires securitypolicyviolation
+  naming connect-src. Listening for it is how the app can tell "refused by the
+  page I am running in" apart from "the server is not answering", and point
+  somewhere that actually works instead.
+*/
+let apiBlockedHere = false;
+document.addEventListener("securitypolicyviolation", ev => {
+  const directive = String(ev.effectiveDirective || ev.violatedDirective || "");
+  if(!/connect-src/.test(directive)) return;
+  const blocked = String(ev.blockedURI || "");
+  if(!blocked || (apiBase() && blocked.indexOf(apiBase()) !== 0)) return;
+  apiBlockedHere = true;
+  if(curScreen === "signin") render();
+});
+
+/*
   How long to wait for the server to answer a sign-in request.
 
   Twelve seconds — the default for ordinary calls — is shorter than a free
@@ -4860,7 +4903,7 @@ async function loadAuthProviders(){
        a free instance takes most of a minute to wake — and the app then never
        asked again. Staying null means unknown, so the next look re-asks. */
     authProviders = null;
-    authError = r.status === 0 ? "unreachable" : "error";
+    authError = apiBlockedHere ? "blocked" : r.status === 0 ? "unreachable" : "error";
     return authProviders;
   }
   authProviders = (r.body && Array.isArray(r.body.providers)) ? r.body.providers : [];
