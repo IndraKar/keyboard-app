@@ -2406,10 +2406,10 @@ function screenMenu(){
     t("ear")+t("sight")+t("keys")+t("repeat")+
     '<button class="tile gold" data-act="learnmusic">'+
       '<span class="ticon gold">'+svg(IC.gold,23)+'</span>'+
-      '<span class="grow"><span class="ttitle" style="display:block">Upload your file</span>'+
+      '<span class="grow"><span class="ttitle" style="display:block">Import a MIDI file</span>'+
       '<span class="tsub" style="display:block">'+
-        (S.premium ? 'Upload a song, we’ll build the full tutorial'
-                : 'MIDI + sheet music from any song')+'</span></span>'+
+        (S.premium ? 'Sheet music and a note-by-note tutorial from your file'
+                : 'MIDI file to sheet music and a tutorial')+'</span></span>'+
       (S.premium ? '' : '<span class="pill">Premium</span>')+'</button>'+
     '<button class="tile'+(S.premium?" warm":"")+'" data-act="competition">'+
       '<span class="ticon">\u{1F3C1}</span>'+
@@ -3509,20 +3509,22 @@ const b64 = u8 => { let s=""; u8.forEach(b => s += String.fromCharCode(b)); retu
 function screenUpload(){
   return '<div class="exhead">'+
       '<button class="iconbtn" data-go="home" aria-label="Back">'+svg(IC.back,15)+'</button>'+
-      '<div class="h2">Upload your file</div><div style="width:34px"></div></div>'+
+      '<div class="h2">Import a MIDI file</div><div style="width:34px"></div></div>'+
     '<div class="stack" style="justify-content:center;flex:1">'+
       '<div class="uploadbox">'+
         '<div class="upicon">'+svg(IC.gold,30)+'</div>'+
-        '<div class="h2" style="margin-top:10px">Upload a song</div>'+
-        '<div class="sub center" style="margin-top:6px">MP3, M4A or WAV — or a MIDI file for an exact transcription.</div>'+
+        '<div class="h2" style="margin-top:10px">Import a MIDI file</div>'+
+        '<div class="sub center" style="margin-top:6px">A <b>.mid</b> file is read exactly — '+
+          'every note, in the right place.</div>'+
         '<div class="faint center" style="margin-top:8px">'+
           'Keyvoria Premium — full-length tutorials'+'</div>'+
         '<label class="btn gold" style="margin-top:16px;cursor:pointer">Choose a file'+
           '<input type="file" id="songFile" accept=".mp3,.m4a,.wav,.aac,.ogg,.mid,.midi,audio/*" style="display:none">'+
         '</label>'+
       '</div>'+
-      '<div class="notice"><b>MIDI files are transcribed exactly</b> in this build — the tutorial is built from the real notes in your file. '+
-        'Audio transcription runs on the server in the shipping app; here an audio upload produces a demo tutorial so you can try the flow.</div>'+
+      '<div class="notice"><b>Audio is not transcribed yet.</b> Drop in an MP3 and Keyvoria shows '+
+        'a <b>sample</b> tutorial so you can see how the feature works — it is not your '+
+        'recording, and nothing is read from it. A <b>.mid</b> file is read exactly.</div>'+
     '</div>';
 }
 
@@ -3540,13 +3542,16 @@ function screenConfirm(){
         '<div class="kv" style="margin-top:12px"><span class="kvk">File</span><span class="kvv">'+u.fileName.slice(0,28)+'</span></div>'+
         '<div class="kv"><span class="kvk">Notes found</span><span class="kvv tnum">'+u.notes.length+'</span></div>'+
         '<div class="kv"><span class="kvk">Tempo</span><span class="kvv tnum">'+u.bpm+' BPM</span></div>'+
-        '<div class="kv"><span class="kvk">Source</span><span class="kvv">'+(u.estimated?"Estimated from audio":"Exact, from MIDI")+'</span></div>'+
+        '<div class="kv"><span class="kvk">Source</span><span class="kvv">'+
+          (u.estimated?"Sample — not your file":"Exact, from your MIDI")+'</span></div>'+
         '<div class="kv"><span class="kvk">You’ll get</span><span class="kvv"'+(u.isPreview?' style="color:var(--accent)"':'')+'>'+
           (u.isPreview ? 'First 30 seconds · '+u.notes.length+' of '+u.fullCount+' notes'
                        : 'The whole song · '+u.notes.length+' notes')+'</span></div>'+
       '</div>'+
       (u.estimated
-        ? '<div class="notice"><b>Estimated transcription.</b> Audio is best-effort, so expect wrong notes in places. A MIDI or MusicXML upload is exact.</div>'
+        ? '<div class="notice"><b>This is a sample, not your song.</b> Audio transcription is not '+
+          'built, so nothing was read from your file — these notes are a demo of how a '+
+          'tutorial works. Upload a <b>.mid</b> file to get your own music.</div>'
         : '<div class="notice keep"><b>Exact transcription.</b> Read directly from your MIDI file.</div>')+
       '<button class="btn block" data-act="confirmsong">Yes, build my tutorial</button>'+
       '<button class="btn ghost block" data-go="upload">No, upload a different file</button>'+
@@ -3573,7 +3578,7 @@ function screenTutorial(){
         ? '<div class="prevbanner"><span>Free preview · first 30 seconds</span>'+
           '<button class="btn sm gold" data-act="unlockfull">Unlock full song</button></div>'
         : '')+
-      (u.estimated ? '<div class="estbanner">Estimated transcription · expect some wrong notes</div>' : '')+
+      (u.estimated ? '<div class="estbanner">Sample tutorial · not from your file</div>' : '')+
       '<div class="seg">'+
         '<button class="seg-opt'+(t.mode==="listen"?" active":"")+'" data-act="tutmode" data-m="listen">Listen</button>'+
         '<button class="seg-opt'+(t.mode==="practice"?" active":"")+'" data-act="tutmode" data-m="practice">Practice</button>'+
@@ -3723,7 +3728,7 @@ function screenResult(){
     '<div class="exbody">'+
       '<div class="center"><div class="h1">'+u.title+'</div>'+
         '<div class="sub" style="margin-top:4px">Two files generated from your upload</div></div>'+
-      (u.estimated ? '<div class="estbanner">Estimated from audio · expect some wrong notes</div>' : '')+
+      (u.estimated ? '<div class="estbanner">Sample tutorial · not from your file</div>' : '')+
       (u.isPreview ? '<div class="prevbanner"><span>Free preview · first 30 seconds</span>'+
         '<button class="btn sm gold" data-act="unlockfull">Unlock full song</button></div>' : '')+
 
@@ -3756,13 +3761,13 @@ function screenResult(){
 function screenUploadGate(){
   return '<div class="exhead">'+
       '<button class="iconbtn" data-go="home" aria-label="Back">'+svg(IC.back,15)+'</button>'+
-      '<div class="h2">Upload your file</div><div style="width:34px"></div></div>'+
+      '<div class="h2">Import a MIDI file</div><div style="width:34px"></div></div>'+
     '<div class="stack" style="justify-content:center;flex:1">'+
       '<div class="ticon gold" style="width:62px;height:62px;border-radius:18px;margin:0 auto">'+svg(IC.gold,30)+'</div>'+
       '<div class="center"><div class="h1">Keyvoria Premium</div>'+
         '<div class="sub" style="margin-top:6px"><b>$5.95 a month</b> to use this feature. '+
-        'Upload a song and Keyvoria transcribes it into a MIDI file and engraved sheet music, '+
-        'then builds a tutorial you can slow right down.</div></div>'+
+        'Import a MIDI file and Keyvoria reads every note out of it, engraves the sheet music, '+
+        'and builds a tutorial you can slow right down.</div></div>'+
       premiumFeatureList()+
       '<button class="btn gold block" data-go="paywall">See Keyvoria Premium — $5.95/month</button>'+
       '<button class="btn ghost block" data-go="home">Not now</button>'+
@@ -3793,8 +3798,12 @@ function screenCompGate(){
    promising different things. */
 function premiumFeatures(){
   return [
-    ["Upload your file", "Any song becomes a MIDI file, sheet music and a tutorial"],
-    ["Competition Mode", "Reading, Chords and Key Signatures \u2014 up to "+COMP_MAX_PLAYERS+" players"],
+    /* Says what it does, not what it may one day do. "Any song becomes a MIDI
+       file" was the selling line while only MIDI input is transcribed at all;
+       an audio upload returns a sample. Promising that on a paid plan earns
+       refunds, and deserves them. */
+    ["Import a MIDI file", "Turn a MIDI file into sheet music and a note-by-note tutorial"],
+    ["Competition Mode", "Race friends in a room, or the computer \u2014 up to "+COMP_MAX_PLAYERS+" players"],
     ["Tier 4", "The expert tier in Ear Training, Sight-Reading and Playback & Repeat"],
     ["61 keys", "The full 5-octave keyboard those tiers need, up from 32"]
   ];
@@ -4649,7 +4658,7 @@ function screenPaywall(){
       '<div class="h1">Keyvoria Premium</div>'+
       '<div class="sub">Tiers 1\u20133 and the 32-key keyboard are free, always. '+
         'Premium adds the two things you cannot do on a free account \u2014 '+
-        '<b>Upload your file</b> and <b>Competition Mode</b> \u2014 plus <b>tier 4</b> '+
+        '<b>Import a MIDI file</b> and <b>Competition Mode</b> \u2014 plus <b>tier 4</b> '+
         'in every category and the <b>61-key</b> keyboard those tiers need.</div>'+
       premiumFeatureList()+
       '<button class="btn gold block" data-act="tocheckout">Subscribe \u2014 $5.95/month</button>'+
@@ -5473,7 +5482,7 @@ function screenCheckout(){
       '<div class="stack" style="justify-content:center;flex:1">'+
         '<div class="card">'+
           '<div class="sumrow"><span class="grow"><b>Keyvoria Premium</b>'+
-            '<span class="faint" style="display:block">Tier 4 · 61 keys · Upload your file · Competition</span></span>'+
+            '<span class="faint" style="display:block">Tier 4 · 61 keys · MIDI import · Competition</span></span>'+
             '<span class="tnum">'+PRICE+'</span></div>'+
           '<div class="sumtot"><span class="grow"><b>Due today</b></span>'+
             '<span class="tnum"><b>'+PRICE+'</b></span></div>'+
@@ -5518,7 +5527,7 @@ function screenCheckout(){
 
       '<div class="card">'+
         '<div class="sumrow"><span class="grow"><b>Keyvoria Premium</b>'+
-          '<span class="faint" style="display:block">Tier 4 · 61 keys · Upload your file · Competition</span></span>'+
+          '<span class="faint" style="display:block">Tier 4 · 61 keys · MIDI import · Competition</span></span>'+
           '<span class="tnum">'+PRICE+'</span></div>'+
         '<div class="sumrow faint"><span class="grow">Billed monthly · cancel any time</span></div>'+
         '<div class="sumtot"><span class="grow"><b>Due today</b></span><span class="tnum"><b>'+PRICE+'</b></span></div>'+
@@ -5584,7 +5593,7 @@ function screenReceipt(){
   return '<div class="stack center" style="justify-content:center;flex:1">'+
     '<div class="ticon gold" style="width:62px;height:62px;border-radius:18px;margin:0 auto">'+svg(IC.gold,30)+'</div>'+
     '<div class="h1">You’re on Premium</div>'+
-    '<div class="sub">Tier 4, the 61-key keyboard, Upload your file and Competition are unlocked.</div>'+
+    '<div class="sub">Tier 4, the 61-key keyboard, MIDI import and Competition are unlocked.</div>'+
     '<div class="card" style="text-align:left">'+
       '<div class="kv"><span class="kvk">Plan</span><span class="kvv">Keyvoria Premium</span></div>'+
       '<div class="kv"><span class="kvk">Paid</span><span class="kvv tnum">'+PRICE+'</span></div>'+
@@ -5636,7 +5645,7 @@ function screenCancel(){
     '<div class="h2">Cancel Premium</div><div style="width:34px"></div></div>'+
     '<div class="stack">'+
       '<div class="sub">Your subscription stays active until <b>14 March 2026</b>. Nothing changes before then.</div>'+
-      '<div class="notice"><b>After 14 March you’ll lose</b><br>· Tier 4 in all three categories<br>· The 61-key keyboard (back to 32 keys)<br>· Access to your Upload your file uploads</div>'+
+      '<div class="notice"><b>After 14 March you’ll lose</b><br>· Tier 4 in all three categories<br>· The 61-key keyboard (back to 32 keys)<br>· Access to the tutorials built from your MIDI files</div>'+
       '<div class="notice keep"><b>You keep everything else</b><br>· All '+S.lifetimeXp.toLocaleString()+' XP you’ve earned<br>· Every tier 1–3 you unlocked<br>· Progress and practice history<br>· Your uploaded files — kept, not deleted</div>'+
       '<div class="faint">Resubscribe any time and everything comes straight back.</div>'+
       '<button class="btn ghost block" data-act="confirmcancel">Cancel subscription</button>'+
