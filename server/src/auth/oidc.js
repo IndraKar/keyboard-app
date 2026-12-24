@@ -52,7 +52,11 @@ export const PROVIDERS = {
     jwksUri: "https://api.login.yahoo.com/openid/v1/certs",
     issuer: ["https://api.login.yahoo.com"],
     scope: "openid email profile",
-    pkce: false,
+    /* Yahoo's own discovery document advertises code_challenge_methods_supported
+       S256, so PKCE is on here as it is for Google. It was off while that was
+       unverified, on the grounds that an unexpected parameter is a worse
+       failure than a missing defence. */
+    pkce: true,
     extraAuthParams: {},
   },
 };

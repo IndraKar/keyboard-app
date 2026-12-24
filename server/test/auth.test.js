@@ -366,13 +366,20 @@ test("PKCE challenge is the S256 hash of the verifier, and state is not the tick
   assert.notEqual(a.ticket, b.ticket);
 });
 
-test("Yahoo is sent no PKCE parameters", () => {
+test("Yahoo's authorize URL matches its own discovery document", () => {
+  /* Endpoints and scopes checked against
+     https://api.login.yahoo.com/.well-known/openid-configuration, which lists
+     scopes openid/profile/email, client_secret_basic, and S256 for PKCE. */
   const u = new URL(authorizeUrl("yahoo", {
     clientId: "y", redirectUri: "https://x/cb", state: "s", nonce: "n", challenge: "c",
   }));
-  assert.equal(u.searchParams.get("code_challenge"), null);
+  assert.equal(u.origin + u.pathname, "https://api.login.yahoo.com/oauth2/request_auth");
   assert.equal(u.searchParams.get("scope"), "openid email profile");
-  assert.equal(u.origin + u.pathname, PROVIDERS.yahoo.authorizeUrl);
+  assert.equal(u.searchParams.get("response_type"), "code");
+  assert.ok(u.searchParams.get("nonce"));
+  assert.equal(PROVIDERS.yahoo.tokenUrl, "https://api.login.yahoo.com/oauth2/get_token");
+  assert.equal(PROVIDERS.yahoo.jwksUri, "https://api.login.yahoo.com/openid/v1/certs");
+  assert.deepEqual(PROVIDERS.yahoo.issuer, ["https://api.login.yahoo.com"]);
 });
 
 test("pending logins expire and are swept", () => {
@@ -446,4 +453,79 @@ test("the callback page says whose problem the failure is", async () => {
       assert.doesNotMatch(cb.text, /GOCSPX|client_secret|eyJ/);
     } finally { await s.close(); }
   }
+});
+
+/* ------------------------------------------------------- ES256 (Yahoo) --- */
+
+/** A stand-in provider that signs with EC P-256, as Yahoo's JWKS allows. */
+function makeEcIdp({ issuer = "https://api.login.yahoo.com", kid = "ec1" } = {}) {
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const jwk = { ...publicKey.export({ format: "jwk" }), kid, alg: "ES256", use: "sig" };
+  const sign = (claims, alg = "ES256") => {
+    const h = b64u({ alg, kid, typ: "JWT" });
+    const p = b64u(claims);
+    /* A JWS carries r‖s, not DER — the distinction node needs told. */
+    const sig = createSign("SHA256").update(`${h}.${p}`)
+      .sign({ key: privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url");
+    return `${h}.${p}.${sig}`;
+  };
+  const claims = (over = {}) => ({
+    iss: issuer, aud: "yahoo-client", sub: "yahoo-user-1",
+    email: "player@yahoo.com", email_verified: true, name: "Grace Hopper",
+    iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600, ...over,
+  });
+  return { jwk, sign, claims };
+}
+
+test("an ES256 id_token is accepted — Yahoo signs with EC keys as well as RSA", async () => {
+  /* Yahoo's live JWKS publishes EC P-256 keys with alg ES256 next to its RSA
+     ones, and which one signs a token is Yahoo's choice. An RS256-only
+     verifier would have rejected some Yahoo sign-ins and accepted others. */
+  const ec = makeEcIdp();
+  const fetchImpl = async () => ({ ok: true, status: 200, json: async () => ({ keys: [ec.jwk] }) });
+  const jwks = createJwks({ fetchImpl });
+  const claims = await verifyIdToken(ec.sign(ec.claims()), {
+    jwks, jwksUri: PROVIDERS.yahoo.jwksUri,
+    issuer: PROVIDERS.yahoo.issuer, audience: "yahoo-client",
+  });
+  assert.equal(claims.sub, "yahoo-user-1");
+  assert.equal(claims.email, "player@yahoo.com");
+});
+
+test("a tampered ES256 token is still refused", async () => {
+  const ec = makeEcIdp();
+  const fetchImpl = async () => ({ ok: true, status: 200, json: async () => ({ keys: [ec.jwk] }) });
+  const jwks = createJwks({ fetchImpl });
+  const [h, , sig] = ec.sign(ec.claims()).split(".");
+  const forged = b64u(ec.claims({ sub: "somebody-else" }));
+  await assert.rejects(
+    () => verifyIdToken(`${h}.${forged}.${sig}`, {
+      jwks, jwksUri: PROVIDERS.yahoo.jwksUri,
+      issuer: PROVIDERS.yahoo.issuer, audience: "yahoo-client",
+    }),
+    /bad id_token signature/
+  );
+});
+
+test("a token cannot lie about which algorithm its key uses", async () => {
+  /* The header is the attacker's to write. A token claiming RS256 while the
+     named key is EC — or the reverse — must not be verified against it. */
+  const ec = makeEcIdp();
+  const fetchImpl = async () => ({ ok: true, status: 200, json: async () => ({ keys: [ec.jwk] }) });
+  const jwks = createJwks({ fetchImpl });
+  await assert.rejects(
+    () => verifyIdToken(ec.sign(ec.claims(), "RS256"), {
+      jwks, jwksUri: PROVIDERS.yahoo.jwksUri,
+      issuer: PROVIDERS.yahoo.issuer, audience: "yahoo-client",
+    }),
+    /says RS256 but its key is ec/
+  );
+});
+
+test("Yahoo now gets PKCE, which its own discovery document advertises", () => {
+  const u = new URL(authorizeUrl("yahoo", {
+    clientId: "y", redirectUri: "https://x/cb", state: "s", nonce: "n", challenge: "c",
+  }));
+  assert.equal(u.searchParams.get("code_challenge"), "c");
+  assert.equal(u.searchParams.get("code_challenge_method"), "S256");
 });

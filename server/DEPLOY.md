@@ -210,7 +210,15 @@ domain, the registered URI has to change with it.
 4. Under **API Permissions**, tick **Profiles (Social Directory) → Read Public**,
    which is what grants `openid`, `email` and `profile`.
 5. Copy the Client ID (Consumer Key) and Client Secret (Consumer Secret) into
-   `YAHOO_CLIENT_ID` and `YAHOO_CLIENT_SECRET`.
+   `YAHOO_CLIENT_ID` and `YAHOO_CLIENT_SECRET`. Paste each one whole: the same
+   abbreviation and stray-quote mistakes that bite on Google bite here, and
+   produce the same unhelpful `invalid_client`.
+
+> **Yahoo signs ID tokens with ES256 as well as RS256.** Its JWKS publishes EC
+> P-256 keys beside the RSA ones and picks between them as it likes, so a
+> verifier that only understands RS256 fails *some* Yahoo sign-ins and not
+> others. `jwt.js` handles both, and checks the header's algorithm against the
+> key's real type so a token cannot claim one and be checked with the other.
 
 ### Check it
 

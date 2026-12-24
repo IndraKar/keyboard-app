@@ -18,6 +18,23 @@ import { createPublicKey, verify as cryptoVerify, timingSafeEqual } from "node:c
 /** Tolerated clock skew between us and the provider. */
 export const CLOCK_SKEW_MS = 120_000;
 
+/**
+ * Signature algorithms we accept, and how to check each.
+ *
+ * RS256 alone was not enough. Yahoo's JWKS publishes EC P-256 keys with
+ * alg ES256 alongside its RSA ones, and which key signs a given token is
+ * Yahoo's choice — so an RSA-only verifier would have rejected some Yahoo
+ * sign-ins and accepted others, with no pattern a user could see.
+ *
+ * ECDSA needs `dsaEncoding`. A JWS carries the signature as raw r‖s, while
+ * node's verify() expects DER unless told otherwise; without this, a valid
+ * ES256 token fails as if it were forged.
+ */
+const ALGORITHMS = {
+  RS256: { hash: "sha256", keyType: "rsa" },
+  ES256: { hash: "sha256", keyType: "ec", dsaEncoding: "ieee-p1363" },
+};
+
 const dec = (b64u) => Buffer.from(b64u, "base64url");
 const jsonPart = (b64u) => JSON.parse(dec(b64u).toString("utf8"));
 
@@ -50,7 +67,7 @@ export function createJwks({ fetchImpl = fetch, minRefetchMs = 60_000, now = () 
         jwk = keys.find((k) => k.kid === kid);
       }
       if (!jwk) throw new Error(`no signing key for kid ${kid}`);
-      if (jwk.kty !== "RSA") throw new Error(`unsupported key type ${jwk.kty}`);
+      if (jwk.kty !== "RSA" && jwk.kty !== "EC") throw new Error(`unsupported key type ${jwk.kty}`);
       return createPublicKey({ key: jwk, format: "jwk" });
     },
     _cache: cache,
@@ -80,10 +97,20 @@ export async function verifyIdToken(token, {
   try { header = jsonPart(h); claims = jsonPart(p); }
   catch { throw new Error("malformed id_token"); }
 
-  if (header.alg !== "RS256") throw new Error(`unsupported alg ${header.alg}`);
+  const algorithm = ALGORITHMS[header.alg];
+  if (!algorithm) throw new Error(`unsupported alg ${header.alg}`);
 
   const key = await jwks.keyFor(jwksUri, header.kid);
-  const ok = cryptoVerify("sha256", Buffer.from(`${h}.${p}`), key, dec(sig));
+  /* The header names the algorithm, and the header is the attacker's to write.
+     Checking it against the KEY's real type stops a token claiming ES256 from
+     being verified against an RSA key, or the reverse. */
+  if (key.asymmetricKeyType !== algorithm.keyType) {
+    throw new Error(`id_token says ${header.alg} but its key is ${key.asymmetricKeyType}`);
+  }
+  const verifyKey = algorithm.dsaEncoding
+    ? { key, dsaEncoding: algorithm.dsaEncoding }
+    : key;
+  const ok = cryptoVerify(algorithm.hash, Buffer.from(`${h}.${p}`), verifyKey, dec(sig));
   if (!ok) throw new Error("bad id_token signature");
 
   const issuers = Array.isArray(issuer) ? issuer : [issuer];
