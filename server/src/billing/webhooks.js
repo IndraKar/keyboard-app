@@ -92,19 +92,49 @@ const MAPPINGS = {
  * hand-written fixtures it was tested with, and wrong against every real
  * delivery.
  */
+/**
+ * Which subscription an event is about.
+ *
+ * Stripe moved this one too: an Invoice used to carry `subscription`
+ * directly, and from API 2025-03-31 it hangs off `parent`. Older and newer
+ * shapes are both read, so an endpoint on any API version is understood.
+ */
 function stripeSubscriptionId(raw) {
   const o = raw?.data?.object ?? {};
   if (o.object === "subscription") return o.id ?? null;
   if (typeof o.subscription === "string") return o.subscription;
-  return o.subscription?.id ?? null;
+  if (o.subscription?.id) return o.subscription.id;
+  /* Invoices, 2025-03-31 and later. */
+  const parent = o.parent?.subscription_details?.subscription;
+  if (typeof parent === "string") return parent;
+  if (parent?.id) return parent.id;
+  const lineParent = o.lines?.data?.[0]?.parent?.subscription_item_details?.subscription;
+  if (typeof lineParent === "string") return lineParent;
+  return null;
 }
 
 /** Stripe timestamps are Unix SECONDS; everything here is millis. */
 const secsToMs = (v) => (typeof v === "number" ? v * 1000 : null);
 
+/**
+ * When the paid-for period ends.
+ *
+ * Stripe moved this. Up to API version 2025-03-31 a Subscription carried
+ * `current_period_end` itself; from that version it lives on each subscription
+ * ITEM, and the top-level field is gone. A webhook endpoint created today
+ * defaults to a much later version, so reading only the old place yields
+ * undefined — and the subscription is then stored with no renewal date, which
+ * the sweep reads as "already due".
+ *
+ * Both places are checked, newest first, so this works whichever API version
+ * the endpoint is pinned to.
+ */
 function stripePeriodEnd(raw) {
   const o = raw?.data?.object ?? {};
-  if (o.object === "subscription") return secsToMs(o.current_period_end);
+  if (o.object === "subscription") {
+    return secsToMs(o.items?.data?.[0]?.current_period_end)
+        ?? secsToMs(o.current_period_end);
+  }
   if (o.object === "invoice") {
     const line = o.lines?.data?.[0];
     return secsToMs(line?.period?.end) ?? secsToMs(o.period_end);

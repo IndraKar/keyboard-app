@@ -263,3 +263,74 @@ test("PayPal webhook names map onto the same internal events", async () => {
   assert.equal(r.subscription.status, STATUS.CANCEL_PENDING);
   assert.ok(isEntitled(r.subscription, T0 + DAY), "a PayPal cancel still runs to period end");
 });
+
+/* ---- Stripe's API versions move these fields ------------------------- */
+
+test("a modern subscription carries its period end on the item, not the top level", async () => {
+  /* Up to API 2025-03-31 a Subscription had current_period_end itself; from
+     that version it is on each item and the old field is gone. A webhook
+     endpoint created today defaults to a much later version, so reading only
+     the old place stores a subscription with no renewal date — which the
+     sweep then reads as already due. */
+  const store = createMemoryStore();
+  const ends = Math.floor(Date.now() / 1000) + 30 * 86400;
+
+  await store.putSubscription(newSubscription({
+    userId: "u1", provider: "stripe", providerSubscriptionId: "sub_modern", now: Date.now(),
+  }));
+
+  await handleWebhook(store, "stripe", {
+    id: "evt_modern", type: "customer.subscription.updated",
+    data: { object: {
+      object: "subscription", id: "sub_modern", cancel_at_period_end: false,
+      /* no top-level current_period_end, exactly as Stripe sends it now */
+      items: { data: [{ id: "si_1", current_period_end: ends }] },
+    } },
+  }, Date.now());
+
+  const sub = await store.getSubscription("u1");
+  assert.ok(sub.current_period_end > Date.now(), "the renewal date must survive");
+});
+
+test("the older subscription shape still works", async () => {
+  const store = createMemoryStore();
+  const ends = Math.floor(Date.now() / 1000) + 30 * 86400;
+  await store.putSubscription(newSubscription({
+    userId: "u2", provider: "stripe", providerSubscriptionId: "sub_old", now: Date.now(),
+  }));
+  await handleWebhook(store, "stripe", {
+    id: "evt_old", type: "customer.subscription.updated",
+    data: { object: { object: "subscription", id: "sub_old",
+                      cancel_at_period_end: false, current_period_end: ends } },
+  }, Date.now());
+  assert.ok((await store.getSubscription("u2")).current_period_end > Date.now());
+});
+
+test("an invoice names its subscription in either the old or the new place", async () => {
+  const store = createMemoryStore();
+  const mk = async (userId, subId, object) => {
+    await store.putSubscription(newSubscription({
+      userId, provider: "stripe", providerSubscriptionId: subId, now: Date.now(),
+    }));
+    await handleWebhook(store, "stripe", {
+      id: "evt_" + subId, type: "invoice.payment_succeeded", data: { object },
+    }, Date.now());
+    return store.getSubscription(userId);
+  };
+  const ends = Math.floor(Date.now() / 1000) + 30 * 86400;
+
+  // old shape: invoice.subscription
+  const a = await mk("ia", "sub_inv_old", {
+    object: "invoice", subscription: "sub_inv_old",
+    lines: { data: [{ period: { end: ends } }] },
+  });
+  assert.equal(a.status, "active");
+
+  // 2025-03-31 and later: invoice.parent.subscription_details.subscription
+  const b = await mk("ib", "sub_inv_new", {
+    object: "invoice",
+    parent: { subscription_details: { subscription: "sub_inv_new" } },
+    lines: { data: [{ period: { end: ends } }] },
+  });
+  assert.equal(b.status, "active", "a renewal on the modern invoice shape must be applied");
+});

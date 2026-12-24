@@ -275,6 +275,12 @@ server never finds out.**
    - `invoice.payment_failed` — starts the grace period
    - `customer.subscription.updated` — cancel / uncancel
    - `customer.subscription.deleted` — expiry
+> Stripe's newer wizard asks for a **payload style** first: choose **Snapshot**,
+> not Thin. A thin payload omits the object and expects the server to fetch it
+> with a second API call, which this server does not do. The **API version** it
+> offers can be left at the default: the handler reads both the pre-2025-03-31
+> field positions and the current ones.
+
 4. Copy the **Signing secret** (`whsec_…`) into `STRIPE_WEBHOOK_SECRET` and
    redeploy.
 
