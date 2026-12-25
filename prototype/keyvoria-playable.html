@@ -5275,22 +5275,55 @@ async function startRealCheckout(){
   checkout = checkout || newCheckout();
   checkout.processing = true; render();
 
+  /* The tab is opened HERE, before the await, and pointed at Stripe once the
+     URL arrives. Opening it afterwards is what a phone blocks: by then the
+     click that justified it is over, and Safari and Chrome both refuse
+     silently — the button appears to do nothing at all. An empty tab opened
+     during the click is allowed, and may be navigated later. */
+  let tab = null;
+  try {
+    tab = window.open("", "_blank");
+    if(tab && tab.document){
+      tab.document.write('<!doctype html><meta charset="utf-8">'+
+        '<title>Keyvoria</title><body style="background:#0f0f10;color:#eee;'+
+        'font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;'+
+        'height:100vh;margin:0"><p>Opening secure checkout\u2026</p></body>');
+      tab.document.close();
+    }
+  } catch(e){ tab = null; }
+
   const r = await api("/v1/billing/checkout", { method: "POST", body: {} });
   checkout.processing = false;
 
-  if(r.status === 409){ await syncSubscription({ quiet:false }); go("profile"); return; }
+  const giveUpTab = () => { try { if(tab) tab.close(); } catch(e){} tab = null; };
+
+  if(r.status === 409){
+    /* Already subscribed. Saying so beats silently landing on Profile, which
+       reads as the button being broken. */
+    giveUpTab();
+    await syncSubscription({ quiet:false });
+    toast("You are already subscribed");
+    go("profile");
+    return;
+  }
   if(!r.ok || !r.body || !r.body.url){
+    giveUpTab();   /* don't strand a blank tab when checkout could not start */
     const why = (r.body && (r.body.message || r.body.error)) || r.error || ("HTTP " + r.status);
     checkout.serverError = why;
     render();
     return;
   }
-  /* `noopener` is worth keeping — it stops the payment page holding a handle on
-     this one — but it makes window.open return null even when the tab opened
-     fine, so the return value cannot be used to detect a blocked popup. Always
-     move to the waiting screen and always poll; the link is shown there as a
-     fallback for the case where the tab really was blocked. */
-  window.open(r.body.url, "_blank", "noopener");
+  /* Point the tab opened during the click at Stripe. opener is cleared so the
+     payment page holds no handle on this one, which is what the old
+     "noopener" bought — that flag cannot be used here, because it makes
+     window.open return null and the tab would be unreachable.
+     If the tab was blocked anyway, the waiting screen shows the link. */
+  if(tab){
+    try { tab.opener = null; } catch(e){}
+    try { tab.location.replace(r.body.url); }
+    catch(e){ try { tab.location.href = r.body.url; } catch(e2){ giveUpTab(); } }
+  }
+  if(!tab) window.open(r.body.url, "_blank", "noopener");
   checkout.checkoutUrl = r.body.url;
   go("awaitpay");
   pollForEntitlement();
