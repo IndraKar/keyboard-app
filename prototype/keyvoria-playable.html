@@ -637,6 +637,17 @@ function load(){
         const src = (p.tierCorrect && p.tierCorrect[k]) || [];
         S.tierCorrect[k] = [0,0,0,0].map((_,i) => src[i] || 0);
       });
+      /* Signed out, start from nothing — including for anyone whose device
+         still holds progress written by an older build, which would otherwise
+         reappear and look saved. The account is the only durable copy. */
+      if(!S.account && serverSet()){
+        PROGRESS_FIELDS.concat(["xp", "premium", "cancelPending"]).forEach(k => {
+          const d = DEFAULTS[k];
+          S[k] = (d && typeof d === "object") ? JSON.parse(JSON.stringify(d)) : d;
+        });
+        S.tierCorrect = {};
+        CAT_KEYS.forEach(k => { S.tierCorrect[k] = [0,0,0,0]; });
+      }
     }
   }catch(e){ /* private mode / blocked storage — run with defaults */ }
 }
@@ -651,9 +662,31 @@ function load(){
   made irrelevant, because the account holds the progress instead.
 */
 let localSaveOk = true;
+
+/* Progress belongs to an account, not to a device.
+
+   Signed out, XP and everything earned stays in memory for this visit and is
+   never written down: close the tab and it is gone. Signing in with Google is
+   what makes progress durable, and the app says so before any work is done.
+
+   Device preferences are a different thing and are still written — the sound
+   mode, the Free play staff and key, the server address. Forgetting whether
+   someone turned on simple audio is no part of this.
+
+   The one exception is a build with no server at all (the preview, which has
+   no sign-in): there is no account to save to, so taking the device away
+   would leave nowhere to keep anything. */
+function statePersistedToDevice(){
+  if(S.account || !serverSet()) return S;
+  const ephemeral = new Set(PROGRESS_FIELDS.concat(["xp", "premium", "cancelPending"]));
+  const out = {};
+  Object.keys(S).forEach(k => { if(!ephemeral.has(k)) out[k] = S[k]; });
+  return out;
+}
+
 function save(){
   try{
-    localStorage.setItem(SAVE_KEY, JSON.stringify(S));
+    localStorage.setItem(SAVE_KEY, JSON.stringify(statePersistedToDevice()));
     localSaveOk = true;
   }catch(e){
     localSaveOk = false;
@@ -2344,9 +2377,13 @@ function storageWarning(){
       'be gone when you close the tab. <b>Sign in with Google or Yahoo to keep it.</b></button>';
   }
   if(!serverSet()) return "";
+  /* Says what now actually happens. It used to promise the browser was
+     keeping the XP, which stopped being true when progress became something
+     only an account holds. A warning that overstates safety is worse than
+     none: people play for an hour on the strength of it. */
   return '<button class="notice" style="width:100%;text-align:left" data-go="signin">'+
-    '<b>Sign in to save your progress.</b> Right now your XP is only in this browser \u2014 clearing '+
-    'its data, or opening Keyvoria on another device, starts you back at Tier 1.</button>';
+    '<b>Your progress is not being saved.</b> XP earned now disappears when you close '+
+    'Keyvoria. <b>Sign in with Google to keep it.</b></button>';
 }
 
 function premiumPanel(){
@@ -2391,7 +2428,7 @@ function screenMenu(){
     : '<button class="idrow signedout" data-go="signin">'+
         '<span class="avatar ghost">?</span>'+
         '<span class="grow"><span class="idname">Sign in to save your progress</span>'+
-        '<span class="idmeta">Google, Yahoo or email</span></span>'+
+        '<span class="idmeta">Google \u00b7 XP is lost when you close</span></span>'+
         svg(IC.chev,16)+'</button>';
   return '<div class="stack">'+
     idRow+
@@ -3110,7 +3147,8 @@ function screenSignIn(){
         'browser, checks it is you, and tells Keyvoria only that it did. There is no Keyvoria '+
         'password to make up, forget or lose.</div>'+
       '<button class="link" data-go="home">Keep playing without an account</button>'+
-      '<div class="faint" style="text-align:center">Without an account your progress is not saved.</div>'+
+      '<div class="faint" style="text-align:center">Without an account nothing is saved \u2014 '+
+      'XP disappears when you close Keyvoria.</div>'+
     '</div>';
 }
 
