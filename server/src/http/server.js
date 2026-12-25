@@ -34,10 +34,15 @@ const banner = [];
 // ---------------------------------------------------------------------- store
 let store;
 if (process.env.DATABASE_URL) {
-  /* Create the tables before serving anything. Off by default; the Render
-     blueprint turns it on so a fresh deploy works without a separate migration
-     step. schema.sql is idempotent, so this costs one query per boot. */
-  if (process.env.KEYVORIA_AUTO_MIGRATE === "1") {
+  /* Create the tables before serving anything.
+     ON by default. It used to require KEYVORIA_AUTO_MIGRATE=1, which the
+     Render blueprint sets — but a service created by hand through the
+     dashboard does not have it, so attaching a database gave a server
+     pointed at an empty one, failing every request. The safe default is the
+     one where adding a database works; schema.sql is idempotent, so this
+     costs one query per boot. Set KEYVORIA_AUTO_MIGRATE=0 to run migrations
+     yourself. */
+  if (process.env.KEYVORIA_AUTO_MIGRATE !== "0") {
     try {
       await runMigrations({ connectionString: process.env.DATABASE_URL });
     } catch (err) {

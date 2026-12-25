@@ -19,8 +19,6 @@ const toMs = (d) => (d === null || d === undefined ? null : new Date(d).getTime(
 function rowToSub(r) {
   if (!r) return null;
   return {
-    /* Which store this is, so /health can say whether data survives a restart. */
-    kind: "postgres",
     user_id: r.user_id,
     provider: r.provider,
     provider_subscription_id: r.provider_subscription_id,
@@ -77,6 +75,8 @@ export async function createPostgresStore({ connectionString, pool } = {}) {
   const q = (text, params) => db.query(text, params);
 
   return {
+    /* Which store this is, so /health can say whether data survives a restart. */
+    kind: "postgres",
     /**
      * Upsert by user. A resubscribe after expiry updates the same row rather
      * than leaving a second one behind for getSubscription to pick between.

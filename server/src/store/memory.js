@@ -16,9 +16,7 @@ export function createMemoryStore() {
   const key = (provider, id) => `${provider}:${id}`;
 
   return {
-
     /* Which store this is, so /health can say whether data survives a restart. */
-
     kind: "memory",
     async putSubscription(sub) {
       subsByUser.set(sub.user_id, sub);
