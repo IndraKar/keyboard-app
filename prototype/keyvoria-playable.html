@@ -5984,9 +5984,21 @@ document.addEventListener("click", e => {
   }
   switch(act){
     case "tocheckout":
+      /* A subscription belongs to an account, so signing in comes first.
+         Without this, someone signed out on the real site was shown the local
+         simulation — a checkout that takes no money and grants a Premium that
+         disappears when they close the tab. It announces itself as a
+         prototype, but it looks enough like paying to be believed, and the
+         person ends up thinking they have bought something. */
+      if(serverSet() && !apiConfigured()){
+        toast("Sign in first \u2014 a subscription is tied to your account");
+        go("signin");
+        break;
+      }
       checkout = newCheckout();
-      /* With a server configured this is a real payment; without one it is the
-         local simulation that refuses real cards. */
+      /* With a server configured this is a real payment; without one — the
+         preview build, which has no sign-in at all — it is the local
+         simulation that refuses real cards. */
       if(apiConfigured()){ go("checkout"); startRealCheckout(); }
       else go("checkout");
       break;
