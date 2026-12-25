@@ -19,6 +19,8 @@ const toMs = (d) => (d === null || d === undefined ? null : new Date(d).getTime(
 function rowToSub(r) {
   if (!r) return null;
   return {
+    /* Which store this is, so /health can say whether data survives a restart. */
+    kind: "postgres",
     user_id: r.user_id,
     provider: r.provider,
     provider_subscription_id: r.provider_subscription_id,

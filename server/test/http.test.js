@@ -725,3 +725,25 @@ test("one account's reset leaves another account alone", async () => {
     assert.equal((await call("GET", "/v1/progress", { token: dev("sam") })).body.progress.lifetimeXp, 700);
   });
 });
+
+test("health says whether anything survives a restart", async () => {
+  /* Without a database a paid subscription lives until the next deploy or
+     until a sleeping instance wakes, and the person who paid is simply told
+     they are on the free plan. The boot log warns, but a log nobody can
+     reach warns nobody. */
+  await withServer({}, async ({ call }) => {
+    const res = await call("GET", "/health");
+    assert.equal(res.status, 200);
+    assert.equal(res.body.store, "memory");
+    assert.equal(res.body.durable, false);
+  });
+});
+
+test("health leaks no connection details", async () => {
+  await withServer({}, async ({ call }) => {
+    const body = JSON.stringify((await call("GET", "/health")).body);
+    for (const secret of ["postgres://", "password", "DATABASE_URL"]) {
+      assert.ok(!body.includes(secret), `/health must not contain ${secret}: ${body}`);
+    }
+  });
+});

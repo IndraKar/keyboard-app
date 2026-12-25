@@ -326,7 +326,21 @@ export function createApp({
       }
 
       if (method === "GET" && url.pathname === "/health") {
-        return send(res, 200, { ok: true, service: "keyvoria", milestones: ["M7", "M7a"] });
+        /* `durable` says whether anything survives a restart. Without a
+           database the store is in memory, so a paid subscription lasts until
+           the next deploy or until a sleeping instance wakes — and the symptom
+           is someone paying and then being told they are on the free plan,
+           with nothing in the app to explain it. The server warns about this
+           at boot, but nobody reads a log they cannot reach; saying it here
+           means it can be checked from anywhere. No secrets: a boolean and
+           the store's kind. */
+        return send(res, 200, {
+          ok: true,
+          service: "keyvoria",
+          milestones: ["M7", "M7a"],
+          store: store.kind || "memory",
+          durable: (store.kind || "memory") !== "memory",
+        });
       }
 
       if (method === "GET" && url.pathname === "/v1/competition/levels") {
