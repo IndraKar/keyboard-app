@@ -291,14 +291,22 @@ export function createApp({
          API have to share one. Opened anywhere else, every API call is
          refused by the browser's content policy before it is sent.
       */
-      if (method === "GET" && !webApp && (url.pathname === "/" || url.pathname === "/index.html")) {
+      /* Where the browser lands, as opposed to where the API is called.
+         Stripe sends a payer back to /subscribed, and it arrives as a plain
+         browser navigation with no Authorization header — so anything not
+         served here falls through to the auth gate and greets someone who
+         has just paid with {"error":"unauthorized"}. */
+      const APP_PATHS = new Set(["/", "/index.html", "/subscribed", "/cancelled"]);
+      const wantsAppPage = method === "GET" && APP_PATHS.has(url.pathname);
+
+      if (!webApp && wantsAppPage) {
         /* No page bundled: say so plainly. Falling through to the auth gate
            made the first URL anyone types answer 401, which reads as "you are
            not allowed" rather than "there is nothing here". */
         return send(res, 404, { error: "no_app_page", message: "This server runs the Keyvoria API only." });
       }
 
-      if (method === "GET" && webApp && (url.pathname === "/" || url.pathname === "/index.html")) {
+      if (webApp && wantsAppPage) {
         const { html, etag } = pageFor(webApp, publicBase(req));
         if ((req.headers["if-none-match"] || "") === etag) {
           res.writeHead(304, { etag });

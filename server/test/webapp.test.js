@@ -108,3 +108,28 @@ test("the per-origin cache is bounded, since Host is attacker-controlled", async
   const { html } = pageFor(webApp, "https://keyvoria.example");
   assert.match(html, /DEFAULT_API_BASE = "https:\/\/keyvoria\.example";/);
 });
+
+test("the page Stripe returns a payer to is served, not the auth gate", async () => {
+  /* success_url is /subscribed. It arrives as a plain browser navigation with
+     no Authorization header, so before this it fell through to the auth gate
+     and someone who had just paid $5.95 was shown
+     {"error":"unauthorized","reason":"missing_token"} as raw JSON. */
+  const webApp = await loadWebApp({ path: await pageAt() });
+  const s = await serve(webApp);
+  try {
+    for (const path of ["/subscribed", "/cancelled"]) {
+      const res = await fetch(s.base + path);
+      assert.equal(res.status, 200, `${path} must serve the app`);
+      assert.match(res.headers.get("content-type"), /text\/html/, `${path} must be the page`);
+    }
+  } finally { await s.close(); }
+});
+
+test("an unknown path is still refused rather than handed the app", async () => {
+  const webApp = await loadWebApp({ path: await pageAt() });
+  const s = await serve(webApp);
+  try {
+    const res = await fetch(s.base + "/not-a-real-path");
+    assert.notEqual(res.status, 200);
+  } finally { await s.close(); }
+});

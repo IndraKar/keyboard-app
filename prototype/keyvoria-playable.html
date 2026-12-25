@@ -5299,7 +5299,7 @@ async function startRealCheckout(){
 /* Poll until the webhook has landed. Stripe confirms the payment to the server,
    not to this page, so the page has to ask. */
 let payPoll = null;
-function pollForEntitlement(){
+function pollForEntitlement({ immediate = false } = {}){
   stopPolling();
   const started = Date.now();
   const tick = async () => {
@@ -5321,7 +5321,9 @@ function pollForEntitlement(){
     if(Date.now() - started > 10*60*1000){ stopPolling(); return; }
     payPoll = setTimeout(tick, 2500);
   };
-  payPoll = setTimeout(tick, 2500);
+  /* Returning from Stripe already entitled is the common case, and waiting
+     2.5s to notice reads as the payment not having worked. */
+  if(immediate) tick(); else payPoll = setTimeout(tick, 2500);
 }
 function stopPolling(){ if(payPoll){ clearTimeout(payPoll); payPoll = null; } }
 
@@ -6369,6 +6371,13 @@ function fallbackCopy(text, ok){
   }catch(e){ toast("Screenshot the card to share it", true); }
 }
 
+/* True when this page load is Stripe returning a payer to us. The path is
+   what createCheckoutSession passes as success_url. */
+function cameFromCheckout(){
+  try { return /^\/subscribed\/?$/.test(location.pathname); }
+  catch(e){ return false; }
+}
+
 /* ============================ boot ============================ */
 load();
 render();
@@ -6389,7 +6398,24 @@ if(apiConfigured()){
   confirmSession().then(ok => {
     if(!ok) return;
     return Promise.all([syncSubscription(), syncProgress()]);
-  }).then(() => render());
+  }).then(() => {
+    render();
+    /* Stripe sends a payer back to /subscribed. The webhook that actually
+       grants the plan is a separate call from Stripe to the server, and it
+       can land a second or two after the browser does — so arriving here
+       entitled is likely but not certain. Poll rather than decide on the
+       first answer, and never leave someone who has just paid looking at an
+       ordinary home screen with nothing acknowledged. */
+    if(cameFromCheckout()){
+      history.replaceState(null, "", "/");
+      /* One path whether or not the webhook has landed yet: the poller is
+         what builds the receipt, so branching on S.premium here and calling
+         go("receipt") directly showed the paywall to someone who had just
+         paid — screenReceipt falls back to it when there is no receipt. */
+      if(!S.premium) toast("Confirming your payment\u2026");
+      pollForEntitlement({ immediate: true });
+    }
+  });
   document.addEventListener("visibilitychange", () => {
     if(document.hidden){
       /* Leaving the page: flush anything still pending rather than losing it. */
