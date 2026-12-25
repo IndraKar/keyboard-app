@@ -40,7 +40,17 @@ export class StripeError extends Error {
  * against a stand-in Stripe locally. It defaults to the real API and should
  * never be set in production.
  */
-export function createStripe({ secretKey, priceId, fetchImpl = fetch, apiBase = DEFAULT_API } = {}) {
+export function createStripe({
+  secretKey, priceId, fetchImpl = fetch, apiBase = DEFAULT_API,
+  /* Stripe's Managed Payments makes Stripe the merchant of record: it works
+     out and remits sales tax, and in exchange every product must carry a tax
+     code. It is on by default on new accounts, so an account whose product
+     has no tax code cannot check out at all.
+     undefined (the default) says nothing and lets the account decide.
+     false opts this integration out, and the seller owes the tax themselves —
+     which is why it is a deliberate setting and not a silent fallback. */
+  managedPayments = undefined,
+} = {}) {
   if (!secretKey) throw new Error("Stripe secret key is required");
 
   async function call(method, path, body, { idempotencyKey } = {}) {
@@ -86,6 +96,7 @@ export function createStripe({ secretKey, priceId, fetchImpl = fetch, apiBase = 
         success_url: successUrl,
         cancel_url: cancelUrl,
         line_items: [{ price: priceId, quantity: 1 }],
+        ...(managedPayments === false ? { managed_payments: { enabled: false } } : {}),
         // Lets a returning subscriber manage the same customer rather than
         // accumulating a new one per checkout.
         subscription_data: { metadata: { keyvoria_user_id: userId } },

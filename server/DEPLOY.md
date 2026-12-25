@@ -200,6 +200,31 @@ domain, the registered URI has to change with it.
 6. Copy the client ID and client secret into `GOOGLE_CLIENT_ID` and
    `GOOGLE_CLIENT_SECRET`.
 
+### If checkout says the product tax code is missing
+
+Stripe's **Managed Payments** is on by default on new accounts. It makes
+Stripe the merchant of record — it works out and remits your sales tax — and
+in exchange every product must carry a tax code. Without one, checkout is
+refused outright with:
+
+    Invalid line_items[0]: the product tax code is missing.
+
+Two ways out.
+
+**Set the tax code** (keeps Stripe handling tax). Product catalog -> your
+product -> **Edit product** -> the field labelled **Product category**, whose
+button reads *Select a tax code* -> pick one (Software as a service suits an
+app subscription) -> **Update product**. The dialog discards the choice if it
+is closed without that last click, so check the product's Tax code afterwards
+reads a value rather than a dash.
+
+**Opt out**: set `STRIPE_MANAGED_PAYMENTS=false`. Checkout then sends
+`managed_payments[enabled]=false` and goes through on standard processing.
+**You** then owe the sales tax in every jurisdiction you sell to, which for
+digital subscriptions sold internationally is not a small thing — worth an
+accountant's view before going live. Unset or any other value leaves the
+account's own default alone.
+
 ### Yahoo
 
 1. <https://developer.yahoo.com/apps/> → **Create an App**.

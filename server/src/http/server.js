@@ -56,11 +56,25 @@ if (process.env.DATABASE_URL) {
 // --------------------------------------------------------------------- stripe
 let stripe = null;
 if (process.env.STRIPE_SECRET_KEY) {
+  /* STRIPE_MANAGED_PAYMENTS: unset leaves the decision to the Stripe account.
+     "false" opts out, for an account where Managed Payments is on by default
+     but a product has no tax code — Stripe then refuses checkout outright.
+     Opting out means the seller owes the sales tax rather than Stripe, so it
+     is a setting someone turns on knowingly, never a silent fallback. */
+  const managedRaw = (process.env.STRIPE_MANAGED_PAYMENTS ?? "").trim().toLowerCase();
+  const managedPayments = managedRaw === ""
+    ? undefined
+    : !["false", "0", "no", "off"].includes(managedRaw);
+
   stripe = createStripe({
     secretKey: process.env.STRIPE_SECRET_KEY,
     priceId: process.env.STRIPE_PRICE_ID,
     apiBase: process.env.STRIPE_API_BASE || undefined,   // tests only
+    managedPayments,
   });
+  if (managedPayments === false) {
+    banner.push("stripe: Managed Payments OFF — you are liable for sales tax");
+  }
   if (process.env.STRIPE_API_BASE) banner.push(`stripe api: ${process.env.STRIPE_API_BASE} (OVERRIDDEN)`);
   const live = process.env.STRIPE_SECRET_KEY.startsWith("sk_live");
   banner.push(`stripe: ${live ? "LIVE KEYS — real charges" : "test mode"}`);

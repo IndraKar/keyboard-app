@@ -278,3 +278,33 @@ test("the sweep query matches the partial index that exists for it", async () =>
   assert.match(sql, /grace_ends_at <= \$1/);
   assert.match(sql, /LIMIT/, "an unbounded sweep would read the whole table");
 });
+
+/* ---- Managed Payments ------------------------------------------------ */
+
+test("checkout says nothing about Managed Payments unless told to", async () => {
+  /* Silence leaves the Stripe account's own default in force, which is what
+     an account with its product tax codes in order wants. */
+  const f = fakeFetch([{ status: 200, json: { id: "cs_1", url: "u" } }]);
+  const s = createStripe({ secretKey: "sk_test_x", priceId: "price_x", fetchImpl: f });
+  await s.createCheckoutSession({ userId: "u1", successUrl: "s", cancelUrl: "c" });
+  assert.ok(!f.calls[0].body.includes("managed_payments"), "nothing should be sent");
+});
+
+test("managedPayments false opts the checkout out, form-encoded as Stripe reads it", async () => {
+  const f = fakeFetch([{ status: 200, json: { id: "cs_1", url: "u" } }]);
+  const s = createStripe({
+    secretKey: "sk_test_x", priceId: "price_x", managedPayments: false, fetchImpl: f,
+  });
+  await s.createCheckoutSession({ userId: "u1", successUrl: "s", cancelUrl: "c" });
+  assert.ok(f.calls[0].body.includes("managed_payments%5Benabled%5D=false"),
+    "expected managed_payments[enabled]=false, got: " + f.calls[0].body);
+});
+
+test("managedPayments true sends nothing, because on is already the default", async () => {
+  const f = fakeFetch([{ status: 200, json: { id: "cs_1", url: "u" } }]);
+  const s = createStripe({
+    secretKey: "sk_test_x", priceId: "price_x", managedPayments: true, fetchImpl: f,
+  });
+  await s.createCheckoutSession({ userId: "u1", successUrl: "s", cancelUrl: "c" });
+  assert.ok(!f.calls[0].body.includes("managed_payments"));
+});
