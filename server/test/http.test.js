@@ -88,6 +88,78 @@ test("dev auth is off unless asked for, and the dev grant is unreachable without
 
 // ------------------------------------------------------------ subscriptions
 
+test("cancelling records why, when someone says why", async () => {
+  await withServer({ devAuth: true }, async ({ call, store }) => {
+    const token = dev("leaver");
+    await call("POST", "/v1/dev/subscribe", { token, body: {} });
+
+    const r = await call("POST", "/v1/subscription/cancel", {
+      token,
+      body: { name: "  Indra K  ", email: "indra@example.com",
+              reason: "  Too expensive right now  " },
+    });
+    assert.equal(r.status, 200);
+
+    const [fb] = await store.listCancellationFeedback();
+    assert.equal(fb.user_id, "leaver");
+    assert.equal(fb.given_name, "Indra K", "surrounding whitespace is trimmed");
+    assert.equal(fb.given_email, "indra@example.com");
+    assert.equal(fb.reason, "Too expensive right now");
+    assert.ok(fb.cancelled_at <= Date.now());
+  });
+});
+
+test("cancelling without answering anything still cancels, and stores no answers", async () => {
+  await withServer({ devAuth: true }, async ({ call, store }) => {
+    const token = dev("quiet");
+    await call("POST", "/v1/dev/subscribe", { token, body: {} });
+
+    const r = await call("POST", "/v1/subscription/cancel", {
+      token, body: { name: "", email: "   ", reason: "" },
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.status, STATUS.CANCEL_PENDING);
+
+    const [fb] = await store.listCancellationFeedback();
+    /* A row is still written — that someone left is worth knowing even when
+       they said nothing — but blank is stored as nothing, not as "". */
+    assert.equal(fb.given_name, null);
+    assert.equal(fb.given_email, null);
+    assert.equal(fb.reason, null);
+  });
+});
+
+test("a cancel is never blocked by what the questionnaire contains", async () => {
+  await withServer({ devAuth: true }, async ({ call, store }) => {
+    const token = dev("awkward");
+    await call("POST", "/v1/dev/subscribe", { token, body: {} });
+
+    /* Someone pastes an essay, and the fields are not strings. Neither is a
+       reason to keep charging a card. */
+    const r = await call("POST", "/v1/subscription/cancel", {
+      token,
+      body: { name: { not: "a string" }, email: 42, reason: "x".repeat(9000) },
+    });
+    assert.equal(r.status, 200, "the subscription must be cancelled regardless");
+    assert.equal(r.body.status, STATUS.CANCEL_PENDING);
+
+    const [fb] = await store.listCancellationFeedback();
+    assert.equal(fb.given_name, null, "a non-string is dropped, not coerced");
+    assert.equal(fb.given_email, null);
+    assert.equal(fb.reason.length, 2000, "a very long reason is capped");
+  });
+});
+
+test("a cancel with no body at all succeeds", async () => {
+  await withServer({ devAuth: true }, async ({ call }) => {
+    const token = dev("terse");
+    await call("POST", "/v1/dev/subscribe", { token, body: {} });
+    const r = await call("POST", "/v1/subscription/cancel", { token });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.status, STATUS.CANCEL_PENDING);
+  });
+});
+
 test("subscribe, cancel, keep access, resume — over HTTP", async () => {
   await withServer({ devAuth: true }, async ({ call }) => {
     const token = dev("u1");

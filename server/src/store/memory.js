@@ -9,6 +9,7 @@ export function createMemoryStore() {
   const subsByUser = new Map();
   const subsByProviderId = new Map();
   const processedEvents = new Set();
+const cancellationFeedback = [];
   const progressByUser = new Map();
   const usersById = new Map();
   const usersByIdentity = new Map();
@@ -30,6 +31,16 @@ export function createMemoryStore() {
     },
     async getSubscriptionByProviderId(provider, providerSubscriptionId) {
       return subsByProviderId.get(key(provider, providerSubscriptionId)) ?? null;
+    },
+    /* Why someone left. Append-only: a person who cancels twice (resubscribed
+       in between) has two reasons, and the later one does not erase the
+       earlier. */
+    async saveCancellationFeedback(row) {
+      cancellationFeedback.push({ ...row });
+      return row;
+    },
+    async listCancellationFeedback({ limit = 100 } = {}) {
+      return cancellationFeedback.slice(-limit).reverse();
     },
     async hasProcessedEvent(eventId) {
       return processedEvents.has(eventId);
@@ -112,6 +123,7 @@ export function createMemoryStore() {
       return true;
     },
     _reset() { subsByUser.clear(); subsByProviderId.clear(); processedEvents.clear();
+      cancellationFeedback.length = 0;
                progressByUser.clear(); usersById.clear(); usersByIdentity.clear(); },
   };
 }

@@ -796,6 +796,32 @@ export function createApp({
           });
         }
         await store.putSubscription(r.subscription);
+        /**
+         * The exit questionnaire, recorded only once the cancel has actually
+         * gone through. It is wrapped because none of it is worth failing a
+         * cancel over: someone who has decided to leave must leave, and being
+         * told "could not cancel" because a comment would not save is how you
+         * turn a lapsed subscriber into a chargeback.
+         */
+        if (store.saveCancellationFeedback) {
+          /* An unparseable or absent body is not an error here: cancelling
+             without saying why is allowed, and the form is optional. */
+          const parsed = raw ? parseJson(raw) : null;
+          const fb = parsed && typeof parsed === "object" ? parsed : {};
+          const text = (v, max) =>
+            typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
+          try {
+            await store.saveCancellationFeedback({
+              user_id: userId,
+              given_name: text(fb.name, 120),
+              given_email: text(fb.email, 200),
+              reason: text(fb.reason, 2000),
+              cancelled_at: now(),
+            });
+          } catch (err) {
+            console.error("[keyvoria] could not save cancellation feedback:", err.message);
+          }
+        }
         return send(res, 200, describeSub(r.subscription, now()));
       }
 

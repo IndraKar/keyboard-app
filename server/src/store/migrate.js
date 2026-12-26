@@ -41,9 +41,10 @@ export async function runMigrations({ connectionString, pool, log = console.log 
       `SELECT count(*)::int AS n FROM information_schema.tables
         WHERE table_schema = 'public'
           AND table_name IN ('users','subscriptions','processed_webhook_events',
-                             'user_progress','competition_matches','competition_entrants')`
+                             'user_progress','competition_matches','competition_entrants',
+                             'cancellation_feedback')`
     );
-    log(`[keyvoria] schema applied — ${r.rows[0].n}/6 tables present`);
+    log(`[keyvoria] schema applied — ${r.rows[0].n}/7 tables present`);
     return r.rows[0].n;
   } catch (err) {
     try { await db.query("ROLLBACK"); } catch { /* already rolled back */ }

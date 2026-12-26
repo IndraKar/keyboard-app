@@ -122,6 +122,30 @@ export async function createPostgresStore({ connectionString, pool } = {}) {
       return rowToSub(r.rows[0]);
     },
 
+    /* Why someone left. Append-only, and deliberately not joined to
+       subscriptions: the subscription row is swept and expires, while the
+       reason it ended stays worth reading months later. */
+    async saveCancellationFeedback(row) {
+      const r = await q(
+        `INSERT INTO cancellation_feedback
+           (user_id, given_name, given_email, reason, cancelled_at)
+         VALUES ($1, $2, $3, $4, to_timestamp($5 / 1000.0)) RETURNING id`,
+        [row.user_id, row.given_name ?? null, row.given_email ?? null,
+         row.reason ?? null, row.cancelled_at],
+      );
+      return { ...row, id: r.rows[0].id };
+    },
+
+    async listCancellationFeedback({ limit = 100 } = {}) {
+      const r = await q(
+        `SELECT user_id, given_name, given_email, reason,
+                (extract(epoch FROM cancelled_at) * 1000)::bigint AS cancelled_at
+           FROM cancellation_feedback ORDER BY cancelled_at DESC LIMIT $1`,
+        [limit],
+      );
+      return r.rows.map((x) => ({ ...x, cancelled_at: Number(x.cancelled_at) }));
+    },
+
     /**
      * Idempotency. The INSERT is the guard, not a prior SELECT: two concurrent
      * deliveries of the same event would both pass a check-then-act, and the

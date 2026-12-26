@@ -187,3 +187,21 @@ CREATE TABLE IF NOT EXISTS competition_entrants (
 
 -- Competition writes NO xp_events rows (PRD F-13): a result depends on who else
 -- was in the match, and XP is only ever earned for a user's own correct work.
+
+-- Why people leave. Kept apart from subscriptions because it outlives them: a
+-- cancelled subscription is swept and eventually expires, and the reason it
+-- ended is the part worth keeping. Nullable throughout — every field is
+-- optional, and a cancel must never fail because someone said nothing.
+CREATE TABLE IF NOT EXISTS cancellation_feedback (
+  id            bigserial PRIMARY KEY,
+  user_id       text NOT NULL,
+  -- What they typed into the form, not what the account holds: someone may
+  -- give a different name or a contact address they actually read.
+  given_name    text,
+  given_email   text,
+  reason        text,
+  cancelled_at  timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS cancellation_feedback_at
+  ON cancellation_feedback (cancelled_at DESC);

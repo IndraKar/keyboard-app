@@ -528,6 +528,10 @@ a.provider:link,a.provider:visited,a.provider:hover,a.provider:active{
 .fpnote{font-size:30px;font-weight:700;letter-spacing:-0.5px;color:var(--accent);line-height:1}
 .fpoct{font-size:14px;font-weight:600;color:var(--faint)}
 .fpclef{font-size:11.5px;color:var(--faint);margin-left:auto;text-align:right}
+.cancelfoot{margin:18px 0 6px;text-align:center}
+.link.quiet{color:var(--faint);font-size:12px;text-decoration:underline;opacity:.75}
+.link.quiet:hover{opacity:1;color:var(--ink)}
+.tarea{min-height:68px;resize:vertical;font-family:inherit;line-height:1.45;padding-top:9px}
 .dangerbtn{background:var(--bad-soft);border:1px solid rgba(255,107,107,0.4);color:var(--bad);
   border-radius:999px;padding:7px 12px;font-size:11.5px;font-weight:600;white-space:nowrap;}
 .dangerbtn:active{opacity:.7}
@@ -2391,7 +2395,9 @@ function premiumPanel(){
     return '<button class="idrow premium" data-go="profile">'+
       '<span class="avatar gold">'+svg(IC.gold,14)+'</span>'+
       '<span class="grow"><span class="idname">Keyvoria Premium'+
-        (S.cancelPending ? ' \u00b7 ending 14 March' : '')+'</span>'+
+        (S.cancelPending
+          ? ' \u00b7 ending ' + (planDateText("accessUntil") || planDateText("renewsAt") || 'soon')
+          : '')+'</span>'+
       '<span class="idmeta">'+(S.cancelPending
         ? 'Cancelled \u2014 active until then'
         : 'Active \u00b7 $5.95 / month \u00b7 manage or cancel')+'</span></span>'+
@@ -2724,15 +2730,17 @@ function screenProfile(){
     sub = '<div class="sub" style="margin-bottom:11px">You’re on the <b>Free</b> plan — tiers 1–3 in every category, 32-key keyboard.</div>'+
           '<button class="btn gold block" data-go="paywall">Upgrade · $5.95/month</button>';
   } else if(S.cancelPending){
-    sub = '<div class="kv"><span class="kvk">Plan</span><span class="kvv" style="color:var(--accent)">Premium until 14 March</span></div>'+
+    const until = planDateText("accessUntil") || planDateText("renewsAt");
+    sub = '<div class="kv"><span class="kvk">Plan</span><span class="kvv" style="color:var(--accent)">'+
+            (until ? 'Premium until '+esc(until) : 'Premium until the period ends')+'</span></div>'+
           '<div class="sub" style="margin:8px 0 11px">Cancelled — you keep everything until then.</div>'+
           '<button class="btn block" data-act="resume">Resume subscription</button>';
   } else {
+    const renews = planDateText("renewsAt");
     sub = '<div class="kv"><span class="kvk">Plan</span><span class="kvv" style="color:var(--good)">Keyvoria Premium</span></div>'+
           '<div class="kv"><span class="kvk">Price</span><span class="kvv tnum">$5.95 / month</span></div>'+
-          '<div class="kv"><span class="kvk">Renews</span><span class="kvv">14 March 2026</span></div>'+
-          '<div class="kv"><span class="kvk">Purchased on</span><span class="kvv">Web · cancel here</span></div>'+
-          '<button class="link" data-go="cancel">Cancel subscription</button>';
+          (renews ? '<div class="kv"><span class="kvk">Renews</span><span class="kvv">'+esc(renews)+'</span></div>' : '')+
+          '<div class="kv"><span class="kvk">Purchased on</span><span class="kvv">Web</span></div>';
   }
   return '<div class="row" style="align-items:center;gap:10px">'+
       '<span class="h1 grow" style="margin:0">Profile</span>'+
@@ -2808,6 +2816,12 @@ function screenProfile(){
       '<pre class="diag" id="sndDiag">'+soundReport()+'</pre></div>'+
     '<div class="card"><div class="h2" style="margin-bottom:6px">MIDI device</div>'+
       '<div class="sub">No keyboard connected — the on-screen keyboard is your instrument, and every exercise is playable on it.</div></div>'+
+    /* Cancelling lives at the very bottom, small and quiet, but it is always
+       there and always one tap. Hiding it, or making someone write in to
+       leave, is the pattern that earns chargebacks and bad reviews. */
+    (S.premium && !S.cancelPending
+      ? '<div class="cancelfoot"><button class="link quiet" data-go="cancel">Cancel subscription</button></div>'
+      : '')+
 '';
 }
 
@@ -5297,7 +5311,9 @@ async function syncSubscription({ quiet = true } = {}){
   S.serverPlan = r.body;
   save();
   if(was !== S.premium && !quiet){
-    toast(S.premium ? "Keyvoria Premium is active" : "Subscription ended");
+    toast(S.premium
+      ? "Congratulations — you’re now a Keyvoria Premium member!"
+      : "Subscription ended");
   }
   return r.body;
 }
@@ -5666,8 +5682,13 @@ function screenReceipt(){
   if(!r) return screenPaywall();
   return '<div class="stack center" style="justify-content:center;flex:1">'+
     '<div class="ticon gold" style="width:62px;height:62px;border-radius:18px;margin:0 auto">'+svg(IC.gold,30)+'</div>'+
-    '<div class="h1">You’re on Premium</div>'+
-    '<div class="sub">Tier 4, the 61-key keyboard, MIDI import and Competition are unlocked.</div>'+
+    '<div class="h1">Congratulations!</div>'+
+    /* Said plainly, and said first. Someone who has just handed over a card
+       wants to be told it worked and that they can use the thing now — not
+       to read a receipt and infer it. */
+    '<div class="h2" style="margin:-2px 0 2px">You’re now a Keyvoria Premium member</div>'+
+    '<div class="sub"><b>Your access is live right now.</b> Tier 4 in every category, the 61-key '+
+      'keyboard, MIDI import and Competition Mode are unlocked.</div>'+
     '<div class="card" style="text-align:left">'+
       '<div class="kv"><span class="kvk">Plan</span><span class="kvv">Keyvoria Premium</span></div>'+
       '<div class="kv"><span class="kvk">Paid</span><span class="kvv tnum">'+PRICE+'</span></div>'+
@@ -5714,14 +5735,45 @@ function completePurchase(methodLabel){
   return hadUpload;
 }
 
+/* The server knows when the period ends; the screens used to carry a date
+   typed into the markup, which was a lie the moment anyone subscribed. */
+function planDateText(field){
+  const plan = S.serverPlan;
+  if(!plan || !plan[field]) return "";
+  try {
+    return new Date(plan[field]).toLocaleDateString(undefined,
+      { day:"numeric", month:"long", year:"numeric" });
+  } catch(e){ return ""; }
+}
+
 function screenCancel(){
+  const a = S.account || {};
+  const until = planDateText("accessUntil") || planDateText("renewsAt");
+  const untilB = until ? '<b>'+esc(until)+'</b>' : 'the end of the period you have paid for';
   return '<div class="exhead"><button class="iconbtn" data-go="profile" aria-label="Back">'+svg(IC.close,13)+'</button>'+
     '<div class="h2">Cancel Premium</div><div style="width:34px"></div></div>'+
     '<div class="stack">'+
-      '<div class="sub">Your subscription stays active until <b>14 March 2026</b>. Nothing changes before then.</div>'+
-      '<div class="notice"><b>After 14 March you’ll lose</b><br>· Tier 4 in all three categories<br>· The 61-key keyboard (back to 32 keys)<br>· Access to the tutorials built from your MIDI files</div>'+
-      '<div class="notice keep"><b>You keep everything else</b><br>· All '+S.lifetimeXp.toLocaleString()+' XP you’ve earned<br>· Every tier 1–3 you unlocked<br>· Progress and practice history<br>· Your uploaded files — kept, not deleted</div>'+
-      '<div class="faint">Resubscribe any time and everything comes straight back.</div>'+
+      '<div class="sub">Your subscription stays active until '+untilB+'. Nothing changes before then.</div>'+
+      '<div class="notice"><b>When it ends you\u2019ll lose</b><br>\u00b7 Tier 4 in every category<br>\u00b7 The 61-key keyboard (back to 32 keys)<br>\u00b7 MIDI import and the tutorials built from your files<br>\u00b7 Competition Mode</div>'+
+      '<div class="notice keep"><b>You keep everything else</b><br>\u00b7 All '+S.lifetimeXp.toLocaleString()+' XP you\u2019ve earned<br>\u00b7 Every tier 1\u20133 you unlocked<br>\u00b7 Progress and practice history<br>\u00b7 Your uploaded files \u2014 kept, not deleted</div>'+
+
+      /* The questionnaire. Everything on it is optional: someone who has
+         decided to go should not have to fill in a form to be allowed out. */
+      '<div class="card">'+
+        '<div class="h2" style="margin-bottom:2px">Before you go</div>'+
+        '<div class="faint" style="margin-bottom:10px">All optional \u2014 you can cancel without answering.</div>'+
+        '<label class="fld"><span class="fldlab">Your name</span>'+
+          '<input class="tinput" id="canName" value="'+esc(a.nickname||a.name||"")+'" '+
+          'placeholder="Your name" maxlength="120" autocomplete="name"></label>'+
+        '<label class="fld" style="margin-top:9px"><span class="fldlab">Email</span>'+
+          '<input class="tinput" id="canEmail" type="email" value="'+esc(a.email||"")+'" '+
+          'placeholder="you@example.com" maxlength="200" autocomplete="email" spellcheck="false"></label>'+
+        '<label class="fld" style="margin-top:9px"><span class="fldlab">Any reason you\u2019re unsubscribing from Premium?</span>'+
+          '<textarea class="tinput tarea" id="canReason" rows="3" maxlength="2000" '+
+          'placeholder="Too expensive, not using it, missing a feature\u2026 anything helps."></textarea></label>'+
+      '</div>'+
+
+      '<div class="faint center">Resubscribe any time and everything comes straight back.</div>'+
       '<button class="btn ghost block" data-act="confirmcancel">Cancel subscription</button>'+
       '<button class="btn block" data-go="profile">Keep Keyvoria Premium</button>'+
     '</div>';
@@ -6131,11 +6183,17 @@ document.addEventListener("click", e => {
         });
       } else { S.cancelPending = false; save(); toast("Subscription resumed"); render(); }
       break;
-    case "confirmcancel":
+    case "confirmcancel": {
+      /* Read the form before anything async: the screen is replaced the moment
+         the cancel lands, and the inputs go with it. */
+      const fieldVal = id => { const el = document.getElementById(id);
+                               return el && el.value ? el.value.trim() : ""; };
+      const exit = { name: fieldVal("canName"), email: fieldVal("canEmail"),
+                     reason: fieldVal("canReason") };
       if(apiConfigured()){
         /* The server tells Stripe first and only records it if Stripe agrees,
            so a failure here means nothing was cancelled anywhere. */
-        api("/v1/subscription/cancel", { method:"POST", body:{} }).then(async r => {
+        api("/v1/subscription/cancel", { method:"POST", body:exit }).then(async r => {
           if(!r.ok){ toast("Could not cancel — " + ((r.body && r.body.error) || r.error || r.status), true); return; }
           const plan = await syncSubscription();
           const until = plan && plan.accessUntil
@@ -6146,10 +6204,11 @@ document.addEventListener("click", e => {
         });
       } else {
         S.cancelPending = true; save();
-        toast("Cancelled — Premium active until 14 March", true);
+        toast("Cancelled — Premium stays active until the period ends", true);
         go("profile");
       }
       break;
+    }
     case "learnmusic": go(S.premium ? "upload" : "uploadgate"); break;
     case "unlockfull": go("paywall"); break;
     case "confirmsong": {
