@@ -306,6 +306,45 @@ test("the older subscription shape still works", async () => {
   assert.ok((await store.getSubscription("u2")).current_period_end > Date.now());
 });
 
+test("a new subscriber gets Stripe's real renewal date, not a guessed one", async () => {
+  const store = createMemoryStore();
+  const ends = Math.floor(Date.now() / 1000) + 11 * 86400;
+  /* A checkout session carries no period end, so the server fetches the
+     subscription. Current API versions put the date on the item, and reading
+     only the old top-level field silently fell back to "30 days from now" —
+     a renewal date Stripe never agreed to. */
+  const stripe = {
+    async getSubscription(id) {
+      assert.equal(id, "sub_new");
+      return { id, object: "subscription", items: { data: [{ current_period_end: ends }] } };
+    },
+  };
+  const r = await handleWebhook(store, "stripe", {
+    id: "evt_new", type: "checkout.session.completed",
+    data: { object: { object: "checkout_session", id: "cs_1", mode: "subscription",
+                      client_reference_id: "newbie", subscription: "sub_new" } },
+  }, Date.now(), { stripe });
+  assert.equal(r.applied, true);
+  const sub = await store.getSubscription("newbie");
+  assert.equal(sub.current_period_end, ends * 1000, "the date must be Stripe's, to the second");
+});
+
+test("a subscription fetch in the older shape is still read", async () => {
+  const store = createMemoryStore();
+  const ends = Math.floor(Date.now() / 1000) + 17 * 86400;
+  const stripe = {
+    async getSubscription(id) {
+      return { id, object: "subscription", current_period_end: ends };
+    },
+  };
+  await handleWebhook(store, "stripe", {
+    id: "evt_old_shape", type: "checkout.session.completed",
+    data: { object: { object: "checkout_session", id: "cs_2", mode: "subscription",
+                      client_reference_id: "oldie", subscription: "sub_old2" } },
+  }, Date.now(), { stripe });
+  assert.equal((await store.getSubscription("oldie")).current_period_end, ends * 1000);
+});
+
 test("an invoice names its subscription in either the old or the new place", async () => {
   const store = createMemoryStore();
   const mk = async (userId, subId, object) => {

@@ -129,11 +129,22 @@ const secsToMs = (v) => (typeof v === "number" ? v * 1000 : null);
  * Both places are checked, newest first, so this works whichever API version
  * the endpoint is pinned to.
  */
+/**
+ * The period end of a Stripe subscription object, from either place current
+ * API versions put it. Exported because the same object arrives two ways —
+ * pushed in a webhook, and pulled with getSubscription after a checkout — and
+ * reading it correctly in only one of them is how a paid subscription ends up
+ * with a renewal date that was never Stripe's.
+ */
+export function subscriptionPeriodEnd(sub) {
+  return secsToMs(sub?.items?.data?.[0]?.current_period_end)
+      ?? secsToMs(sub?.current_period_end);
+}
+
 function stripePeriodEnd(raw) {
   const o = raw?.data?.object ?? {};
   if (o.object === "subscription") {
-    return secsToMs(o.items?.data?.[0]?.current_period_end)
-        ?? secsToMs(o.current_period_end);
+    return subscriptionPeriodEnd(o);
   }
   if (o.object === "invoice") {
     const line = o.lines?.data?.[0];
@@ -262,7 +273,11 @@ export async function handleWebhook(store, provider, raw, now = Date.now(), opts
     if (!periodEnd && opts.stripe) {
       try {
         const s = await opts.stripe.getSubscription(ev.providerSubscriptionId);
-        periodEnd = typeof s?.current_period_end === "number" ? s.current_period_end * 1000 : null;
+        /* Not s.current_period_end alone: since API 2025-03-31 that lives on
+           the subscription item, and reading only the old place quietly gave
+           every new subscriber a renewal date 30 days out that Stripe had
+           never agreed to. */
+        periodEnd = subscriptionPeriodEnd(s);
       } catch { /* fall back to the default period below */ }
     }
     const fresh = newSubscription({
