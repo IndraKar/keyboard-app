@@ -3353,7 +3353,9 @@ function parseMidiFile(buf){
         if(type === 0xc0 || type === 0xd0){ p += 1; }
         else {
           const note = dv.getUint8(p), vel = dv.getUint8(p+1); p += 2;
-          if(type === 0x90 && vel > 0) on.push({tick, note});
+          /* The track is kept so the score can put each hand on its own
+             staff: a piano file almost always separates them. */
+          if(type === 0x90 && vel > 0) on.push({tick, note, trk: t});
           else if(type === 0x80 || type === 0x90) off.push({tick, note});
         }
       }
@@ -3389,7 +3391,7 @@ function parseMidiFile(buf){
       if(i !== -1){ endTick = list[i]; list.splice(i, 1); }
     }
     const rawDur = endTick !== null ? endTick - e.tick : ppq / 2;
-    return { midi: e.note, at: Math.round((e.tick - t0) * msPerTick),
+    return { midi: e.note, trk: e.trk, at: Math.round((e.tick - t0) * msPerTick),
              dur: Math.max(90, Math.round(Math.max(1, rawDur) * msPerTick)) };
   });
 
@@ -3614,12 +3616,23 @@ async function saveFile(filename, data, okMsg, mime){
   }
 }
 
+/* Safari on iOS refuses a canvas over roughly 16.7 million pixels and hands
+   back a blank image rather than an error. A long score is tall enough to
+   cross that on its own, so the scale comes down as the page grows: short
+   pieces stay crisp at 2x, a ten-minute score drops to 1x and still saves. */
+const MAX_CANVAS_AREA = 12000000;
+function pngScaleFor(w, h){
+  const area = Math.max(1, w*h);
+  return Math.max(0.5, Math.min(2, Math.sqrt(MAX_CANVAS_AREA / area)));
+}
+
 function svgToPngBlob(svg, w, h){
   return new Promise((res, rej) => {
     const img = new Image();
     img.onload = () => {
       const c = document.createElement("canvas");
-      c.width = w*2; c.height = h*2;
+      const k = pngScaleFor(w, h);
+      c.width = Math.round(w*k); c.height = Math.round(h*k);
       const ctx = c.getContext("2d");
       ctx.fillStyle = "#ffffff"; ctx.fillRect(0,0,c.width,c.height);
       ctx.drawImage(img, 0, 0, c.width, c.height);
@@ -3800,41 +3813,107 @@ function estimateMs(u){
 const STAGES = ["Reading the file", "Detecting tempo and key", "Transcribing notes",
                 "Building the MIDI file", "Engraving the sheet music"];
 
-function startJob(){
-  const total = estimateMs(upload);
-  job = { pct:0, stage:0, ms:total, t0:Date.now() };
-  go("processing");
-  const tick = () => {
-    if(!job || curScreen !== "processing") return;
-    const el = Date.now() - job.t0;
-    job.pct = Math.min(100, Math.round(el / job.ms * 100));
-    job.stage = Math.min(STAGES.length-1, Math.floor(job.pct/100*STAGES.length));
-    const bar = document.querySelector("#jobbar"), lab = document.querySelector("#jobstage"),
-          pc = document.querySelector("#jobpct");
-    if(bar) bar.style.width = job.pct + "%";
-    if(lab) lab.textContent = STAGES[job.stage];
-    if(pc)  pc.textContent = job.pct + "%";
-    if(job.pct >= 100){ buildOutputs(); go("result"); return; }
-    job.timer = setTimeout(tick, 90);
+/* A floor on how fast the screen can move, so the stages are readable rather
+   than a flash. The work itself is real and is not padded: a long song takes
+   longer because there is more of it to go through. */
+const ANALYSIS_MIN_MS = 1100;
+const ANALYSIS_CHUNK = 150;        /* events per slice, between repaints */
+
+const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
+const sleepMs = ms => new Promise(r => setTimeout(r, ms));
+
+/* The same grouping analyseSong does, in slices, so the progress bar is
+   driven by work finished rather than by a clock. */
+async function analyseSongChunked(notes, onProgress){
+  const sorted = notes.slice().sort((a,b) => a.at - b.at);
+  const events = [];
+  let i = 0, sinceYield = 0;
+  while(i < sorted.length){
+    const at = sorted[i].at;
+    const group = [];
+    while(i < sorted.length && sorted[i].at - at <= CHORD_WINDOW){ group.push(sorted[i]); i++; }
+    const midis = group.map(n => n.midi);
+    events.push({ at, midis, label: nameChordOf(midis) });
+    if(++sinceYield >= ANALYSIS_CHUNK){
+      sinceYield = 0;
+      if(onProgress) onProgress(i / Math.max(1, sorted.length));
+      if(!job) return null;                 /* cancelled */
+      await nextFrame();
+    }
+  }
+  if(onProgress) onProgress(1);
+  const named = events.filter(e => e.label).length;
+  const lo = sorted.length ? Math.min.apply(null, sorted.map(n => n.midi)) : 60;
+  const hi = sorted.length ? Math.max.apply(null, sorted.map(n => n.midi)) : 72;
+  return {
+    events, chordCount: named, noteCount: sorted.length, lowest: lo, highest: hi,
+    songMs: sorted.length ? Math.max.apply(null, sorted.map(n => n.at + n.dur)) : 0,
   };
-  job.timer = setTimeout(tick, 90);
+}
+
+function jobPaint(stage, pct){
+  if(!job) return;
+  job.stage = stage; job.pct = Math.max(0, Math.min(100, Math.round(pct)));
+  const bar = document.querySelector("#jobbar"), lab = document.querySelector("#jobstage"),
+        pc = document.querySelector("#jobpct");
+  if(bar) bar.style.width = job.pct + "%";
+  if(lab) lab.textContent = STAGES[job.stage];
+  if(pc)  pc.textContent = job.pct + "%";
+}
+
+async function startJob(){
+  job = { pct:0, stage:0, t0:Date.now() };
+  go("processing");
+  await nextFrame();
+  const notes = upload.notes;
+
+  jobPaint(0, 3); await nextFrame();
+  if(!job) return;
+
+  jobPaint(1, 8); await nextFrame();
+  upload.sheetKey = detectKey(notes).K.name;
+  if(!job) return;
+
+  /* The long part, and the one that grows with the song. */
+  const an = await analyseSongChunked(notes, p => jobPaint(2, 10 + p * 58));
+  if(!job || !an) return;
+  upload.videoAnalysis = an;
+
+  jobPaint(3, 72); await nextFrame();
+  upload.midi = buildMidi(notes, upload.bpm);
+  if(!job) return;
+
+  jobPaint(4, 84); await nextFrame();
+  const built = buildScore(notes, upload.bpm, SCORE_MAX_BARS);
+  upload.sheetBars = built.barCount;
+  upload.sheetTruncated = built.truncated;
+  await nextFrame();
+  upload.sheet = scoreSVG(notes, upload.bpm, {width:300, barsPerSystem:2});
+  await nextFrame();
+  if(!job) return;
+  upload.sheetPrint = scoreSVG(notes, upload.bpm, {width:620, barsPerSystem:4, print:true});
+  upload.sheetPrintH = (upload.sheetPrint.match(/height="(\d+)"/) || [0,600])[1];
+
+  jobPaint(4, 99);
+  const left = ANALYSIS_MIN_MS - (Date.now() - job.t0);
+  if(left > 0) await sleepMs(left);
+  if(!job) return;
+  jobPaint(4, 100);
+  job = null;
+  go("result");
 }
 function stopJob(){ if(job && job.timer) clearTimeout(job.timer); job = null; }
 
-const SHEET_MAX = 480;
-
 function buildOutputs(){
-  /* The exported MIDI carries every voice. The staff is a single line and
-     cannot show two hands at once, so it engraves the melody — and only the
-     first SHEET_MAX notes of it, because a five-thousand-note song would
-     render a hundred systems nobody scrolls through. */
+  /* Both hands, chords and rhythm, from every voice in the file. */
   const notes = upload.notes;
-  const line  = (upload.melody && upload.melody.length ? upload.melody : notes).slice(0, SHEET_MAX);
-  upload.sheetNotes = line.length;
-  upload.sheetTruncated = (upload.melody || notes).length > line.length;
+  const built = buildScore(notes, upload.bpm, SCORE_MAX_BARS);
+  upload.sheetBars = built.barCount;
+  upload.sheetTruncated = built.truncated;
+  upload.sheetKey = detectKey(notes).K.name;
   upload.midi  = buildMidi(notes, upload.bpm);
-  upload.sheet = sheetSVG(line, {width:300});
-  upload.sheetPrint = sheetSVG(line, {width:620, perSystem:14, print:true});
+  upload.sheet = scoreSVG(notes, upload.bpm, {width:300, barsPerSystem:2});
+  upload.sheetPrint = scoreSVG(notes, upload.bpm, {width:620, barsPerSystem:4, print:true});
   upload.sheetH = (upload.sheet.match(/height="(\d+)"/) || [0,300])[1];
   upload.sheetPrintH = (upload.sheetPrint.match(/height="(\d+)"/) || [0,600])[1];
 }
@@ -3851,9 +3930,13 @@ function screenProcessing(){
       '<div class="card">'+
         '<div class="kv"><span class="kvk">File</span><span class="kvv">'+(u.fileName||"").slice(0,26)+'</span></div>'+
         '<div class="kv"><span class="kvk">Size</span><span class="kvv tnum">'+fmtBytes(u.bytes||0)+'</span></div>'+
-        '<div class="kv"><span class="kvk">Estimated</span><span class="kvv tnum">~'+(estimateMs(u)/1000).toFixed(1)+'s</span></div>'+
+        '<div class="kv"><span class="kvk">Notes to read</span><span class="kvv tnum">'+
+          (u.raw ? u.raw.length.toLocaleString() : 0)+'</span></div>'+
+        '<div class="kv"><span class="kvk">Length</span><span class="kvv tnum">'+
+          clockMs(u.songMs||0)+'</span></div>'+
       '</div>'+
-      '<div class="faint center">Bigger files take longer — transcription time scales with the length of the recording.</div>'+
+      '<div class="faint center">Every note and chord is read before the video and the score are '+
+        'built, so a longer song takes longer.</div>'+
     '</div>';
 }
 const fmtBytes = n => n < 1024 ? n+" B" : n < 1048576 ? (n/1024).toFixed(1)+" KB" : (n/1048576).toFixed(1)+" MB";
@@ -3887,17 +3970,17 @@ function screenResult(){
 
       '<div class="card">'+
         '<div class="row"><span class="outtitle">📄 Sheet music</span>'+
-          '<span class="faint tnum">'+Math.ceil((u.sheetNotes||u.notes.length)/12)+' systems</span></div>'+
-        '<div class="faint" style="margin:5px 0 8px">The melody line on one staff'+
-          (u.sheetTruncated ? ' \u00b7 first '+(u.sheetNotes||0)+' notes' : '')+'.</div>'+
+          '<span class="faint tnum">'+(u.sheetBars||0)+' bars</span></div>'+
+        '<div class="faint" style="margin:5px 0 8px">Both hands in '+esc(u.sheetKey||"C major")+
+          (u.sheetTruncated ? ' \u00b7 first '+(u.sheetBars||0)+' bars' : '')+'.</div>'+
         '<div class="sheetbox">'+u.sheet+'</div>'+
         '<button class="'+saveCls+'" data-act="savesheet">'+
           (canSave ? "Save sheet music (PNG)" : "Saving unavailable in this view")+'</button>'+
       '</div>'+
 
       (canSave ? '' : '<div class="faint center">Both files are generated and shown above. '+
-        'Saving them to your device needs the file-save permission, which a publicly shared '+
-        'page can’t have — the shipping app writes a real .mid and a PDF.</div>')+
+        'Saving them to your device needs the file-save permission, which this preview '+
+        'can’t have. On keyvoria.com both buttons write real files.</div>')+
       '<div class="card">'+
         '<div class="row"><span class="outtitle">\ud83c\udfac Tutorial video</span>'+
           '<span class="faint tnum">'+clockMs(u.songMs||0)+'</span></div>'+
@@ -5882,6 +5965,338 @@ function screenCancel(){
     '</div>';
 }
 
+
+
+/* ========================= a real piano score ============================
+   Two staves, both hands, chords, bar lines, a key signature and actual note
+   values. The old sheet output drew one notehead per note, evenly spaced, on
+   a single staff: it showed the shape of a melody but no rhythm, so nobody
+   could play from it.
+
+   Not an engraving engine. There is no beaming, no cross-staff writing and
+   no ties across bar lines — a note that would cross one is clipped at the
+   line. What it does draw, it draws correctly. */
+
+const SCORE_SPELL_SHARP = [["C",0],["C",1],["D",0],["D",1],["E",0],["F",0],
+                           ["F",1],["G",0],["G",1],["A",0],["A",1],["B",0]];
+const SCORE_SPELL_FLAT  = [["C",0],["D",-1],["D",0],["E",-1],["E",0],["F",0],
+                           ["G",-1],["G",0],["A",-1],["A",0],["B",-1],["B",0]];
+
+const MAJOR_SCALE = [0,2,4,5,7,9,11];
+
+/* The key whose scale the notes fit best. Ties go to the simpler signature,
+   because a piece that fits C and G equally well is in C. */
+function detectKey(notes){
+  const hist = new Array(12).fill(0);
+  notes.forEach(n => { hist[((n.midi % 12) + 12) % 12]++; });
+  let best = null;
+  Object.keys(KEYS).forEach(k => {
+    const K = KEYS[k];
+    const tonicPc = ((LETTER_PC[LETTERS.indexOf(K.tonic.l)] + K.tonic.a) % 12 + 12) % 12;
+    let fit = 0;
+    MAJOR_SCALE.forEach(iv => { fit += hist[(tonicPc + iv) % 12]; });
+    const accidentals = K.sharps + K.flats;
+    if(!best || fit > best.fit || (fit === best.fit && accidentals < best.accidentals)){
+      best = { id: k, K, fit, accidentals };
+    }
+  });
+  return best;
+}
+
+/* Which letters the key signature already alters, so a note only gets an
+   accidental when it departs from the key. */
+function keyAlterations(K){
+  const alt = {};
+  for(let i=0;i<K.sharps;i++) alt[SHARP_ORDER[i]] = 1;
+  for(let i=0;i<K.flats;i++)  alt[FLAT_ORDER[i]]  = -1;
+  return alt;
+}
+
+function spellNote(midi, useFlats){
+  const pc = ((midi % 12) + 12) % 12;
+  const [letter, alt] = (useFlats ? SCORE_SPELL_FLAT : SCORE_SPELL_SHARP)[pc];
+  /* The octave follows the sounding pitch; the spellings above never produce
+     B# or Cb, so the letter never crosses an octave boundary. */
+  const oct = Math.floor(midi / 12) - 1;
+  return { letter, alt, oct, dia: oct * 7 + LETTERS.indexOf(letter) };
+}
+
+/* Note values we can draw, longest first. Lengths are in sixteenths. */
+const NOTE_VALUES = [
+  { u:16, head:"whole",   stem:false, flags:0, dots:0 },
+  { u:12, head:"hollow",  stem:true,  flags:0, dots:1 },
+  { u:8,  head:"hollow",  stem:true,  flags:0, dots:0 },
+  { u:6,  head:"filled",  stem:true,  flags:0, dots:1 },
+  { u:4,  head:"filled",  stem:true,  flags:0, dots:0 },
+  { u:3,  head:"filled",  stem:true,  flags:1, dots:1 },
+  { u:2,  head:"filled",  stem:true,  flags:1, dots:0 },
+  { u:1,  head:"filled",  stem:true,  flags:2, dots:0 },
+];
+const valueFor = u => NOTE_VALUES.find(v => v.u <= u) || NOTE_VALUES[NOTE_VALUES.length-1];
+
+const REST_VALUES = [
+  { u:16, kind:"whole" }, { u:8, kind:"half" }, { u:4, kind:"quarter" },
+  { u:2, kind:"eighth" }, { u:1, kind:"sixteenth" },
+];
+const restFor = u => REST_VALUES.find(v => v.u <= u) || REST_VALUES[REST_VALUES.length-1];
+
+const SCORE_BEATS = 4;        /* 4/4; every file we meet is assumed to be in it */
+const UNITS_PER_BAR = SCORE_BEATS * 4;
+
+/* Group the notes into bars of sixteenths, one voice per hand. */
+/* Which hand plays a note.
+
+   Pitch alone is a poor guide: a left-hand chord often reaches above middle
+   C, and splitting at 60 tears it in half across the two staves. A piano
+   MIDI file almost always separates the hands into tracks, so when the file
+   says which is which, believe the file. */
+function handAssignment(notes){
+  const byTrack = new Map();
+  notes.forEach(n => {
+    if(n.trk === undefined) return;
+    if(!byTrack.has(n.trk)) byTrack.set(n.trk, { sum:0, count:0 });
+    const t = byTrack.get(n.trk); t.sum += n.midi; t.count++;
+  });
+  const tracks = Array.from(byTrack.entries()).filter(([,t]) => t.count >= 4);
+  if(tracks.length === 2){
+    tracks.sort((a,b) => (a[1].sum/a[1].count) - (b[1].sum/b[1].count));
+    return { mode:"track", bassTrack: tracks[0][0] };
+  }
+  return { mode:"pitch" };
+}
+
+function handOf(n, split){
+  if(split.mode === "track") return n.trk === split.bassTrack ? "bass" : "treble";
+  return n.midi >= 60 ? "treble" : "bass";
+}
+
+function buildScore(notes, bpm, maxBars){
+  const handSplit = handAssignment(notes);
+  const beatMs = 60000 / Math.max(20, bpm || 100);
+  const unitMs = beatMs / 4;
+  const place = n => {
+    const start = Math.round(n.at / unitMs);
+    const len = Math.max(1, Math.min(UNITS_PER_BAR, Math.round(n.dur / unitMs)));
+    return { start, len, midi: n.midi, trk: n.trk };
+  };
+  const placed = notes.map(place).sort((a,b) => a.start - b.start || a.midi - b.midi);
+  const lastUnit = placed.reduce((mx,n) => Math.max(mx, n.start + n.len), 0);
+  let barCount = Math.max(1, Math.ceil(lastUnit / UNITS_PER_BAR));
+  const truncated = barCount > maxBars;
+  if(truncated) barCount = maxBars;
+
+  const bars = [];
+  for(let b=0; b<barCount; b++) bars.push({ treble: [], bass: [] });
+
+  /* Chords: notes of one hand that start on the same sixteenth. */
+  const buckets = new Map();
+  placed.forEach(n => {
+    const bar = Math.floor(n.start / UNITS_PER_BAR);
+    if(bar >= barCount) return;
+    const hand = handOf(n, handSplit);
+    const off = n.start - bar * UNITS_PER_BAR;
+    const k = bar + "|" + hand + "|" + off;
+    if(!buckets.has(k)) buckets.set(k, { bar, hand, off, midis: [], len: n.len });
+    const g = buckets.get(k);
+    g.midis.push(n.midi);
+    g.len = Math.min(g.len, n.len);          /* the chord lasts as long as its shortest note */
+  });
+
+  buckets.forEach(g => {
+    /* Clipped at the bar line rather than tied across it. */
+    g.len = Math.max(1, Math.min(g.len, UNITS_PER_BAR - g.off));
+    bars[g.bar][g.hand].push(g);
+  });
+  bars.forEach(bar => {
+    bar.treble.sort((a,b) => a.off - b.off);
+    bar.bass.sort((a,b) => a.off - b.off);
+  });
+  return { bars, truncated, barCount };
+}
+
+/* Rests for the silence between events, so a bar adds up. */
+function withRests(events){
+  const out = [];
+  let at = 0;
+  events.forEach(e => {
+    while(e.off > at){
+      const gap = e.off - at;
+      const r = restFor(gap);
+      out.push({ rest: true, off: at, len: r.u, kind: r.kind });
+      at += r.u;
+    }
+    out.push(e);
+    at = Math.max(at, e.off + e.len);
+  });
+  while(at < UNITS_PER_BAR){
+    const r = restFor(UNITS_PER_BAR - at);
+    out.push({ rest: true, off: at, len: r.u, kind: r.kind });
+    at += r.u;
+  }
+  return out;
+}
+
+const SCORE_MAX_BARS = 400;   /* ~13 minutes at 120bpm in 4/4 */
+
+function scoreSVG(notes, bpm, opts){
+  opts = opts || {};
+  const print = !!opts.print;
+  const ink   = print ? "#141210" : "#efe9e0";
+  const W     = opts.width || 320;
+  const LS    = print ? 8 : 7;                 /* space between staff lines */
+  const staffH = LS * 4;
+  const barsPerSystem = Math.max(1, opts.barsPerSystem || (print ? 4 : 2));
+
+  if(!notes.length){
+    return '<svg width="'+W+'" height="40" xmlns="http://www.w3.org/2000/svg"></svg>';
+  }
+
+  const keyInfo = detectKey(notes);
+  const K = keyInfo.K;
+  const useFlats = K.flats > 0;
+  const keyAlt = keyAlterations(K);
+  const score = buildScore(notes, bpm, SCORE_MAX_BARS);
+
+  const x0 = print ? 58 : 48;                  /* clef + key signature gutter */
+  const barW = (W - x0 - 10) / barsPerSystem;
+  const systems = Math.ceil(score.barCount / barsPerSystem);
+  const gapStaves = LS * 5;                    /* treble to bass */
+  const systemH = staffH * 2 + gapStaves + LS * 7;
+  const padTop = LS * 5;
+  const H = Math.round(padTop + systems * systemH + LS * 3);
+
+  /* Bottom line of each staff: E4 on the treble, G2 on the bass. */
+  const TREBLE_BOTTOM = diatonicIndex(64), BASS_BOTTOM = diatonicIndex(43);
+
+  const out = [];
+  out.push('<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+
+           '" xmlns="http://www.w3.org/2000/svg" font-family="Georgia, serif">');
+  if(print) out.push('<rect width="'+W+'" height="'+H+'" fill="#ffffff"/>');
+
+  const line = (x1,y1,x2,y2,w) => out.push('<line x1="'+x1.toFixed(1)+'" y1="'+y1.toFixed(1)+
+    '" x2="'+x2.toFixed(1)+'" y2="'+y2.toFixed(1)+'" stroke="'+ink+'" stroke-width="'+(w||1)+'"/>');
+  const text = (x,y,t,size,anchor) => out.push('<text x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+
+    '" font-size="'+size+'" fill="'+ink+'" text-anchor="'+(anchor||"start")+'">'+t+'</text>');
+
+  for(let sy=0; sy<systems; sy++){
+    const top = padTop + sy * systemH;
+    const trebleTop = top, trebleBottom = top + staffH;
+    const bassTop = trebleBottom + gapStaves, bassBottom = bassTop + staffH;
+
+    for(let i=0;i<5;i++){
+      line(x0 - 34, trebleTop + i*LS, W - 10, trebleTop + i*LS);
+      line(x0 - 34, bassTop   + i*LS, W - 10, bassTop   + i*LS);
+    }
+    /* The brace, and the line joining the two staves. */
+    line(x0 - 34, trebleTop, x0 - 34, bassBottom, 1.6);
+    out.push('<path d="M'+(x0-39)+' '+trebleTop+' q -7 '+((bassBottom-trebleTop)/4).toFixed(1)+
+             ' 0 '+((bassBottom-trebleTop)/2).toFixed(1)+' q 7 '+((bassBottom-trebleTop)/4).toFixed(1)+
+             ' 0 '+((bassBottom-trebleTop)/2).toFixed(1)+'" fill="none" stroke="'+ink+'" stroke-width="1.4"/>');
+
+    text(x0 - 31, trebleBottom + LS*0.2, "\u{1D11E}", LS*4.4);   /* 𝄞 */
+    text(x0 - 31, bassTop + LS*2.4,      "\u{1D122}", LS*3.2);   /* 𝄢 */
+
+    /* Key signature: the accidentals, on their own staff positions. */
+    const sigCount = K.sharps || K.flats;
+    const glyph = K.sharps ? "\u266F" : "\u266D";
+    /* Diatonic steps above each staff's bottom line (E4 on the treble, G2 on
+       the bass). The two clefs do not share positions — F sharp is the top
+       line in the treble and the second line down in the bass — and using one
+       set for both put every signature in the wrong place. */
+    const sigSteps = K.sharps
+      ? (hand => hand === "treble" ? [8,5,9,6,3,7,4] : [6,3,7,4,1,5,2])
+      : (hand => hand === "treble" ? [4,7,3,6,2,5,1] : [2,5,1,4,0,3,-1]);
+    for(let i=0;i<sigCount;i++){
+      const xg = x0 - 24 + i * (LS * 1.05);
+      text(xg, trebleBottom - sigSteps("treble")[i]*(LS/2) + LS*0.45, glyph, LS*1.9);
+      text(xg, bassBottom   - sigSteps("bass")[i]*(LS/2)   + LS*0.45, glyph, LS*1.9);
+    }
+
+    /* 4/4, on the first system only. */
+    if(sy === 0){
+      const xt = x0 - 22 + sigCount * (LS * 1.05) + 4;
+      text(xt, trebleTop + LS*1.9, "4", LS*2.1); text(xt, trebleTop + LS*3.9, "4", LS*2.1);
+      text(xt, bassTop   + LS*1.9, "4", LS*2.1); text(xt, bassTop   + LS*3.9, "4", LS*2.1);
+    }
+
+    for(let bi=0; bi<barsPerSystem; bi++){
+      const barIndex = sy*barsPerSystem + bi;
+      if(barIndex >= score.barCount) break;
+      const bx = x0 + bi*barW;
+      line(bx + barW, trebleTop, bx + barW, bassBottom, barIndex === score.barCount-1 ? 2 : 1);
+
+      ["treble","bass"].forEach(hand => {
+        const bottom = hand === "treble" ? trebleBottom : bassBottom;
+        const staffTopY = hand === "treble" ? trebleTop : bassTop;
+        const refDia = hand === "treble" ? TREBLE_BOTTOM : BASS_BOTTOM;
+        const printed = {};                   /* accidentals already shown this bar */
+
+        withRests(score.bars[barIndex][hand]).forEach(ev => {
+          const x = bx + 8 + (ev.off / UNITS_PER_BAR) * (barW - 14);
+
+          if(ev.rest){
+            const yc = staffTopY + staffH/2;
+            if(ev.kind === "whole" || ev.kind === "half"){
+              out.push('<rect x="'+(x-LS*0.5).toFixed(1)+'" y="'+
+                (ev.kind==="whole" ? (staffTopY+LS-2).toFixed(1) : yc.toFixed(1))+
+                '" width="'+(LS).toFixed(1)+'" height="2.6" fill="'+ink+'"/>');
+            } else {
+              text(x - LS*0.3, yc + LS*0.8, ev.kind === "quarter" ? "\u{1D13D}" :
+                   ev.kind === "eighth" ? "\u{1D13E}" : "\u{1D13F}", LS*2.4);
+            }
+            return;
+          }
+
+          const v = valueFor(ev.len);
+          const spelled = ev.midis.map(m => spellNote(m, useFlats)).sort((a,b) => a.dia - b.dia);
+          const steps = spelled.map(sp => sp.dia - refDia);
+          const lo = steps[0], hi = steps[steps.length-1];
+          const yOf = st => bottom - st*(LS/2);
+
+          /* Ledger lines, above and below, for the whole chord. */
+          for(let st=-2; st>=lo; st-=2) line(x-LS*0.9, yOf(st), x+LS*0.9, yOf(st));
+          for(let st=10; st<=hi; st+=2)  line(x-LS*0.9, yOf(st), x+LS*0.9, yOf(st));
+
+          spelled.forEach((sp, i) => {
+            const st = steps[i], y = yOf(st);
+            const rx = LS*0.62, ry = LS*0.46;
+            out.push('<ellipse cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" rx="'+rx.toFixed(1)+
+              '" ry="'+ry.toFixed(1)+'" transform="rotate(-18 '+x.toFixed(1)+' '+y.toFixed(1)+')" '+
+              (v.head === "filled" ? 'fill="'+ink+'"' : 'fill="none" stroke="'+ink+'" stroke-width="1.5"')+'/>');
+
+            const want = sp.alt, has = keyAlt[sp.letter] || 0;
+            const tag = sp.letter + sp.oct;
+            if(want !== has && printed[tag] !== want){
+              printed[tag] = want;
+              text(x - LS*2.0, y + LS*0.5,
+                   want === 1 ? "\u266F" : want === -1 ? "\u266D" : "\u266E", LS*1.9);
+            }
+            for(let d=0; d<v.dots; d++){
+              out.push('<circle cx="'+(x + LS*1.1 + d*LS*0.5).toFixed(1)+'" cy="'+y.toFixed(1)+
+                       '" r="'+(LS*0.16).toFixed(1)+'" fill="'+ink+'"/>');
+            }
+          });
+
+          if(v.stem){
+            const up = (lo + hi) / 2 < 4;
+            const sx = up ? x + LS*0.6 : x - LS*0.6;
+            const yA = yOf(up ? lo : hi);
+            const yB = yOf(up ? hi : lo) + (up ? -LS*3.2 : LS*3.2);
+            line(sx, yA, sx, yB, 1.3);
+            for(let f=0; f<v.flags; f++){
+              const fy = yB + (up ? f*LS*0.8 : -f*LS*0.8);
+              out.push('<path d="M'+sx.toFixed(1)+' '+fy.toFixed(1)+' q '+(LS*1.2)+' '+
+                (up?LS*0.9:-LS*0.9)+' '+(LS*0.2)+' '+(up?LS*2:-LS*2)+'" fill="none" stroke="'+
+                ink+'" stroke-width="1.3"/>');
+            }
+          }
+        });
+      });
+    }
+  }
+  out.push('</svg>');
+  return out.join("");
+}
 
 /* ===================== Synthesia-style tutorial video =====================
    The falling-note view people know from Synthesia, drawn to a canvas and
