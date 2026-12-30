@@ -528,6 +528,8 @@ a.provider:link,a.provider:visited,a.provider:hover,a.provider:active{
 .fpnote{font-size:30px;font-weight:700;letter-spacing:-0.5px;color:var(--accent);line-height:1}
 .fpoct{font-size:14px;font-weight:600;color:var(--faint)}
 .fpclef{font-size:11.5px;color:var(--faint);margin-left:auto;text-align:right}
+.synthcv{width:100%;height:auto;display:block;border-radius:12px;background:#0b0a09;
+  border:1px solid rgba(255,255,255,.09);margin-bottom:11px;}
 .cancelfoot{margin:18px 0 6px;text-align:center}
 .link.quiet{color:var(--faint);font-size:12px;text-decoration:underline;opacity:.75}
 .link.quiet:hover{opacity:1;color:var(--ink)}
@@ -3361,20 +3363,47 @@ function parseMidiFile(buf){
   if(!on.length) throw new Error("empty");
 
   const msPerTick = (usPerBeat / 1000) / ppq;
-  /* One note per onset: the melody is the top voice, which is what a learner follows. */
-  const byTick = new Map();
-  on.forEach(e => { const k = Math.round(e.tick/ (ppq/8)); const cur = byTick.get(k);
-    if(!cur || e.note > cur.note) byTick.set(k, e); });
-  const picked = Array.from(byTick.values()).sort((a,b)=>a.tick-b.tick).slice(0, 64);
-  const t0 = picked[0].tick;
-  const notes = picked.map((e,i) => {
-    const nextTick = picked[i+1] ? picked[i+1].tick : e.tick + ppq/2;
-    const endEv = off.find(o => o.note === e.note && o.tick > e.tick);
-    const rawDur = Math.min(endEv ? endEv.tick - e.tick : ppq/2, nextTick - e.tick) || ppq/4;
-    return { midi: e.note, at: Math.round((e.tick - t0) * msPerTick),
-             dur: Math.max(120, Math.round(rawDur * msPerTick)) };
+  const all = on.slice().sort((a,b) => a.tick - b.tick || a.note - b.note);
+  const t0 = all[0].tick;
+
+  /* Every note, chords included, for the whole song. This used to keep one
+     note per onset and stop at 64 — a chord became its top note and a song
+     became its opening bars. The tutorial video shows what was actually
+     played, so it needs what was actually played.
+
+     Note-offs are consumed as they are matched. Finding the first off after
+     the on is wrong for a note struck twice: both strikes would end at the
+     first release, and a repeated note would hold through its own repeat. */
+  const pending = new Map();
+  off.forEach(o => {
+    if(!pending.has(o.note)) pending.set(o.note, []);
+    pending.get(o.note).push(o.tick);
   });
-  return { notes, name, bpm: Math.round(60000000 / usPerBeat) };
+  pending.forEach(list => list.sort((a,b) => a - b));
+
+  const notes = all.map(e => {
+    const list = pending.get(e.note);
+    let endTick = null;
+    if(list){
+      const i = list.findIndex(tk => tk > e.tick);
+      if(i !== -1){ endTick = list[i]; list.splice(i, 1); }
+    }
+    const rawDur = endTick !== null ? endTick - e.tick : ppq / 2;
+    return { midi: e.note, at: Math.round((e.tick - t0) * msPerTick),
+             dur: Math.max(90, Math.round(Math.max(1, rawDur) * msPerTick)) };
+  });
+
+  /* The top voice, for the step-by-step practice mode, which asks for one
+     note at a time and cannot ask for a chord. */
+  const byOnset = new Map();
+  notes.forEach(n => {
+    const k = Math.round(n.at / 60);
+    const cur = byOnset.get(k);
+    if(!cur || n.midi > cur.midi) byOnset.set(k, n);
+  });
+  const melody = Array.from(byOnset.values()).sort((a,b) => a.at - b.at);
+
+  return { notes, melody, name, bpm: Math.round(60000000 / usPerBeat) };
 }
 
 /* Fallback melody for audio uploads, which the browser cannot transcribe. */
@@ -3382,7 +3411,8 @@ function demoTranscription(){
   const a = [64,62,60,62,64,64,64,62,62,62,64,67,67,64,62,60,62,64,64,64,62,62,64,62,60];
   const b = [67,67,69,67,65,64,62,60,62,64,64,62,62,64,62,60,60,62,64,65,67,67,65,64,62];
   const seq = a.concat(b, a, [60,64,67,72,71,67,64,60]);
-  return { notes: seq.map((m,i)=>({midi:m, at:i*440, dur:390})), name:"", bpm:100, estimated:true };
+  const notes = seq.map((m,i)=>({midi:m, at:i*440, dur:390}));
+  return { notes, melody: notes, name:"", bpm:100, estimated:true };
 }
 
 function fitToKeyboard(notes){
@@ -3401,12 +3431,18 @@ let upload = null;          /* {fileName, title, raw, notes, estimated, bpm} */
    upgrade mid-tutorial can widen the keyboard AND lift the preview cap in one call. */
 function rebuildUpload(){
   if(!upload) return;
-  const limited = S.premium ? upload.raw : upload.raw.filter(n => n.at < PREVIEW_MS);
+  const cut = ns => S.premium ? ns : ns.filter(n => n.at < PREVIEW_MS);
+  const limited = cut(upload.raw);
   upload.notes = fitToKeyboard(limited.length ? limited : upload.raw.slice(0,1));
+  /* The single-note line, for practice mode and the staff. Kept in step with
+     the same preview cut, so free and paid see the same part of the song. */
+  const mel = cut(upload.rawMelody || upload.raw);
+  upload.melody = fitToKeyboard(mel.length ? mel : (upload.rawMelody || upload.raw).slice(0,1));
   upload.fullCount = upload.raw.length;
   upload.songMs = upload.raw.length
-    ? upload.raw[upload.raw.length-1].at + upload.raw[upload.raw.length-1].dur : 0;
+    ? Math.max.apply(null, upload.raw.map(n => n.at + n.dur)) : 0;
   upload.isPreview = !S.premium && upload.notes.length < upload.raw.length;
+  upload.videoAnalysis = null;   /* recompute: the note list just changed */
 }
 let tut = null;             /* {speed, mode, loop, pos, playing, timers} */
 
@@ -3425,6 +3461,7 @@ function handleUpload(file){
       bytes: file.size || 0,
       title: (data.name && data.name.length > 1 ? data.name : titleFromFile(file.name)),
       raw: data.notes,
+      rawMelody: data.melody || data.notes,
       bpm: data.bpm, estimated: !!data.estimated, isMidi
     };
     rebuildUpload();
@@ -3523,9 +3560,45 @@ function sheetSVG(notes, opts){
 }
 
 /* Offer a generated file through the viewer's save prompt. */
-async function saveFile(filename, data, okMsg){
-  if(!window.claude || !window.claude.downloads){
-    toast("Saving files isn’t available in this view", true); return;
+/* The artifact preview can only save through its own bridge; a real browser
+   saves a blob through an anchor, which is what everyone who pays for this
+   actually uses. The preview was the only path for a long time, so on the
+   live site every save button read "Saving unavailable in this view". */
+const savesThroughBridge = () => !!(window.claude && window.claude.downloads);
+const canSaveFiles = () => savesThroughBridge() ||
+  (typeof document !== "undefined" && "download" in document.createElement("a"));
+
+function toBlob(data, type){
+  if(data instanceof Blob) return data;
+  if(data instanceof Uint8Array || data instanceof ArrayBuffer)
+    return new Blob([data], { type: type || "application/octet-stream" });
+  return new Blob([String(data)], { type: type || "text/plain;charset=utf-8" });
+}
+
+/* Revoked on a timer rather than immediately: Safari on iOS hands the blob to
+   another app, and pulling the URL out from under it cancels the save. */
+function downloadBlob(filename, blob){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename; a.rel = "noopener";
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { try { document.body.removeChild(a); } catch(e){}
+                     try { URL.revokeObjectURL(url); } catch(e){} }, 60000);
+}
+
+function songFileName(){
+  const t = (upload && upload.title) || "keyvoria";
+  return t.replace(/[^\w -]/g,"").trim().replace(/\s+/g,"-") || "keyvoria";
+}
+
+async function saveFile(filename, data, okMsg, mime){
+  if(!savesThroughBridge()){
+    if(!canSaveFiles()){ toast("This browser can’t save files", true); return; }
+    try { downloadBlob(filename, toBlob(data, mime)); toast(okMsg || "Saved"); }
+    catch(e){ toast("Couldn’t save that file", true); }
+    return;
   }
   try {
     await window.claude.downloads.save({ filename, data });
@@ -3617,9 +3690,10 @@ function screenTutorial(){
   const speedBtns = SPEEDS.map(v =>
     '<button class="spd'+(t.speed===v?" on":"")+(v<1?" slow":"")+'" data-act="speed" data-v="'+v+'">'+
       (v===1?"1×":v+"×")+'</button>').join("");
-  const total = u.notes.length;
+  const line = tutLine();
+  const total = line.length;
   const loopLabel = t.loop ? "Looping first 8 notes" : (u.isPreview ? "Whole preview" : "Whole song");
-  const upcoming = u.notes.slice(t.pos, t.pos+8).map((n,i) =>
+  const upcoming = line.slice(t.pos, t.pos+8).map((n,i) =>
     '<span class="nchip'+(i===0?" now":"")+'">'+midiShort(n.midi)+'</span>').join("");
   return '<div class="exhead">'+
       '<button class="iconbtn" data-act="closetut" aria-label="Close">'+svg(IC.close,13)+'</button>'+
@@ -3664,11 +3738,18 @@ function tutStop(){
   if(tut) tut.playing = false;
   allOff();
 }
+/* Practice asks for one note at a time, so it walks the top line rather than
+   the full polyphony the video shows. */
+function tutLine(){
+  return (upload && upload.melody && upload.melody.length) ? upload.melody : (upload ? upload.notes : []);
+}
+
 function tutPlay(){
   if(!upload || !tut) return;
   if(tut.playing){ tutStop(); render(); return; }
   audio();
-  const notes = tut.loop ? upload.notes.slice(0,8) : upload.notes.slice(tut.pos);
+  const line = tutLine();
+  const notes = tut.loop ? line.slice(0,8) : line.slice(tut.pos);
   if(!notes.length) return;
   const t0 = notes[0].at, k = 1 / tut.speed;
   tut.playing = true; tut.timers = [];
@@ -3678,7 +3759,7 @@ function tutPlay(){
       flashKey(n.midi, "hint", Math.max(140, n.dur*k));
       tut.pos = (tut.loop ? 0 : tut.pos) + i;
       const el = document.querySelector(".barfill");
-      if(el) el.style.width = Math.round(tut.pos/Math.max(1,upload.notes.length)*100)+"%";
+      if(el) el.style.width = Math.round(tut.pos/Math.max(1,tutLine().length)*100)+"%";
     }, (n.at - t0)*k));
   });
   const endAt = (notes[notes.length-1].at - t0 + notes[notes.length-1].dur)*k + 250;
@@ -3691,7 +3772,8 @@ function tutPlay(){
 function tutWire(){
   if(!tut || tut.mode !== "practice"){ noteHook = null; return; }
   noteHook = m => {
-    const notes = tut.loop ? upload.notes.slice(0,8) : upload.notes;
+    const line = tutLine();
+    const notes = tut.loop ? line.slice(0,8) : line;
     const want = notes[tut.pos];
     if(!want) return;
     if(m === want.midi){
@@ -3739,11 +3821,20 @@ function startJob(){
 }
 function stopJob(){ if(job && job.timer) clearTimeout(job.timer); job = null; }
 
+const SHEET_MAX = 480;
+
 function buildOutputs(){
+  /* The exported MIDI carries every voice. The staff is a single line and
+     cannot show two hands at once, so it engraves the melody — and only the
+     first SHEET_MAX notes of it, because a five-thousand-note song would
+     render a hundred systems nobody scrolls through. */
   const notes = upload.notes;
+  const line  = (upload.melody && upload.melody.length ? upload.melody : notes).slice(0, SHEET_MAX);
+  upload.sheetNotes = line.length;
+  upload.sheetTruncated = (upload.melody || notes).length > line.length;
   upload.midi  = buildMidi(notes, upload.bpm);
-  upload.sheet = sheetSVG(notes, {width:300});
-  upload.sheetPrint = sheetSVG(notes, {width:620, perSystem:14, print:true});
+  upload.sheet = sheetSVG(line, {width:300});
+  upload.sheetPrint = sheetSVG(line, {width:620, perSystem:14, print:true});
   upload.sheetH = (upload.sheet.match(/height="(\d+)"/) || [0,300])[1];
   upload.sheetPrintH = (upload.sheetPrint.match(/height="(\d+)"/) || [0,600])[1];
 }
@@ -3770,9 +3861,10 @@ const fmtBytes = n => n < 1024 ? n+" B" : n < 1048576 ? (n/1024).toFixed(1)+" KB
 function screenResult(){
   const u = upload;
   if(!u || !u.midi) return screenUpload();
-  /* File saving is a per-view grant; when it isn't available, say so plainly on the
-     button rather than letting a tap fail with nothing to show for it. */
-  const canSave = !!(window.claude && window.claude.downloads);
+  /* True on any real browser; false only where neither the preview bridge nor
+     anchor downloads exist. Saying "unavailable" to someone who has paid, on a
+     browser that saves files perfectly well, was simply wrong. */
+  const canSave = canSaveFiles();
   const saveCls = canSave ? "btn sm block" : "btn sm block off";
   return '<div class="exhead">'+
       '<button class="iconbtn" data-go="home" aria-label="Close">'+svg(IC.close,13)+'</button>'+
@@ -3795,7 +3887,9 @@ function screenResult(){
 
       '<div class="card">'+
         '<div class="row"><span class="outtitle">📄 Sheet music</span>'+
-          '<span class="faint tnum">'+Math.ceil(u.notes.length/12)+' systems</span></div>'+
+          '<span class="faint tnum">'+Math.ceil((u.sheetNotes||u.notes.length)/12)+' systems</span></div>'+
+        '<div class="faint" style="margin:5px 0 8px">The melody line on one staff'+
+          (u.sheetTruncated ? ' \u00b7 first '+(u.sheetNotes||0)+' notes' : '')+'.</div>'+
         '<div class="sheetbox">'+u.sheet+'</div>'+
         '<button class="'+saveCls+'" data-act="savesheet">'+
           (canSave ? "Save sheet music (PNG)" : "Saving unavailable in this view")+'</button>'+
@@ -3804,6 +3898,15 @@ function screenResult(){
       (canSave ? '' : '<div class="faint center">Both files are generated and shown above. '+
         'Saving them to your device needs the file-save permission, which a publicly shared '+
         'page can’t have — the shipping app writes a real .mid and a PDF.</div>')+
+      '<div class="card">'+
+        '<div class="row"><span class="outtitle">\ud83c\udfac Tutorial video</span>'+
+          '<span class="faint tnum">'+clockMs(u.songMs||0)+'</span></div>'+
+        '<div class="sub" style="margin:7px 0 0">Falling notes over a piano, the way Synthesia '+
+          'shows them \u2014 with every chord named as it is played. Watch it here, or save it '+
+          'to your phone or computer.</div>'+
+        '<button class="btn sm block" style="margin-top:11px" data-go="video">Open tutorial video</button>'+
+      '</div>'+
+
       '<button class="btn block" data-act="opentutorial">Practise this song</button>'+
       '<button class="btn ghost block" data-go="upload">Upload another file</button>'+
     '</div>';
@@ -5779,12 +5882,428 @@ function screenCancel(){
     '</div>';
 }
 
+
+/* ===================== Synthesia-style tutorial video =====================
+   The falling-note view people know from Synthesia, drawn to a canvas and
+   recorded with MediaRecorder so it leaves as a real video file rather than
+   something you can only watch here.
+
+   Recording happens in real time, because that is the only way to capture the
+   audio graph: a four-minute song takes four minutes to record. Offline
+   rendering would be faster but would need a second, silent renderer and a
+   muxer, and the two would drift apart the first time either changed. */
+
+const VID = { W: 1280, H: 720, FPS: 30, LEAD: 2600, TAIL: 1800 };
+
+const CHORD_SUFFIX = {
+  "Major": "", "Minor": "m", "Augmented": "aug", "Diminished": "dim",
+  "Major 7th": "maj7", "Minor 7th": "m7",
+};
+
+/* The chord an exact set of pitch classes spells. Tried from every pitch
+   present as the root, so an inversion still reads as the chord a player
+   would call it. */
+function spellChord(pcs){
+  if(pcs.length < 3) return "";
+  for(const root of pcs){
+    const rel = pcs.map(p => (p - root + 12) % 12).sort((a,b) => a-b);
+    for(const name of Object.keys(CHORDS)){
+      const want = CHORDS[name].slice().sort((a,b) => a-b);
+      if(rel.length === want.length && rel.every((v,i) => v === want[i])){
+        return PC_NAMES[root] + CHORD_SUFFIX[name];
+      }
+    }
+  }
+  return "";
+}
+
+/* The chord a moment sounds like, or "" when it sounds like nothing we name.
+
+   The harmony is usually in the lower voices while the melody sits on top, so
+   a left-hand F-A-C under a melody G is still an F chord — but as a set of
+   four pitch classes it matches nothing. When the whole set spells nothing,
+   drop the highest note and ask again. Two drops at most: past that we would
+   be naming a chord out of whatever is left, which is how you end up
+   confidently labelling a passing note. */
+function nameChordOf(midis){
+  const uniq = Array.from(new Set(midis)).sort((a,b) => a-b);
+  for(let drop = 0; drop <= 2; drop++){
+    const kept = drop ? uniq.slice(0, uniq.length - drop) : uniq;
+    if(kept.length < 3) break;
+    const pcs = Array.from(new Set(kept.map(m => ((m % 12) + 12) % 12))).sort((a,b) => a-b);
+    const name = spellChord(pcs);
+    if(name) return name;
+  }
+  return "";
+}
+
+/* Notes that start together are one event. 70ms, because a human playing a
+   chord does not land every finger on the same millisecond, and a MIDI file
+   recorded from a keyboard shows that. */
+const CHORD_WINDOW = 70;
+
+function analyseSong(notes){
+  const sorted = notes.slice().sort((a,b) => a.at - b.at);
+  const events = [];
+  let i = 0;
+  while(i < sorted.length){
+    const at = sorted[i].at;
+    const group = [];
+    while(i < sorted.length && sorted[i].at - at <= CHORD_WINDOW){ group.push(sorted[i]); i++; }
+    events.push({ at, midis: group.map(n => n.midi), label: nameChordOf(group.map(n => n.midi)) });
+  }
+  const named = events.filter(e => e.label).length;
+  const lo = sorted.length ? Math.min.apply(null, sorted.map(n => n.midi)) : 60;
+  const hi = sorted.length ? Math.max.apply(null, sorted.map(n => n.midi)) : 72;
+  return {
+    events, chordCount: named, noteCount: sorted.length, lowest: lo, highest: hi,
+    songMs: sorted.length ? sorted[sorted.length-1].at + sorted[sorted.length-1].dur : 0,
+  };
+}
+
+/* Where each key sits, so the falling bars and the keyboard below cannot
+   disagree about which key a note belongs to. */
+const WHITE_PCS = [0,2,4,5,7,9,11];
+const isBlackKey = m => WHITE_PCS.indexOf(((m % 12) + 12) % 12) === -1;
+
+function keyboardGeometry(lo, hi, width){
+  while(isBlackKey(lo)) lo--;
+  while(isBlackKey(hi)) hi++;
+  const whites = [];
+  for(let m = lo; m <= hi; m++) if(!isBlackKey(m)) whites.push(m);
+  const ww = width / Math.max(1, whites.length);
+  const bw = ww * 0.62;
+  const map = {};
+  whites.forEach((m, i) => { map[m] = { x: i * ww, w: ww, black: false }; });
+  for(let m = lo; m <= hi; m++){
+    if(!isBlackKey(m)) continue;
+    const below = map[m-1];
+    if(below) map[m] = { x: below.x + ww - bw/2, w: bw, black: true };
+  }
+  return { map, lo, hi, whites, ww, bw };
+}
+
+function drawSynthFrame(g, t, model){
+  const { W, H } = VID;
+  const geo = model.geo, notes = model.notes;
+  const kbH = Math.round(H * 0.23), kbTop = H - kbH, fall = kbTop;
+
+  g.fillStyle = "#0b0a09"; g.fillRect(0, 0, W, H);
+
+  /* Lane stripes behind the falling notes: without them the bars float in
+     nothing and it is hard to see which key one is heading for. */
+  for(const m of geo.whites){
+    const k = geo.map[m];
+    if(!k) continue;
+    if(((m % 12) + 12) % 12 === 0){
+      g.fillStyle = "rgba(255,255,255,.045)";
+      g.fillRect(k.x, 0, k.w, kbTop);
+    }
+    g.strokeStyle = "rgba(255,255,255,.05)"; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(k.x + 0.5, 0); g.lineTo(k.x + 0.5, kbTop); g.stroke();
+  }
+
+  const active = {};
+  const sounding = [];
+
+  for(const n of notes){
+    const until = n.at - t;
+    if(until > VID.LEAD) continue;
+    if(n.at + n.dur < t - 200) continue;
+    const k = geo.map[n.midi];
+    if(!k) continue;
+
+    const yBottom = fall * (1 - until / VID.LEAD);
+    const h = Math.max(8, fall * (n.dur / VID.LEAD));
+    const yTop = yBottom - h;
+    if(yBottom < 0) continue;
+
+    const right = n.midi >= 60;
+    const hit = t >= n.at && t < n.at + n.dur;
+    if(hit){ active[n.midi] = right ? 2 : 1; sounding.push(n.midi); }
+
+    const top = Math.max(0, yTop), bot = Math.min(kbTop, yBottom);
+    if(bot <= top) continue;
+
+    g.fillStyle = right
+      ? (hit ? "#ffb070" : "#ff8a3d")
+      : (hit ? "#7fd4ff" : "#3da8ff");
+    const r = Math.min(7, (bot - top) / 2, k.w / 2);
+    g.beginPath(); g.roundRect(k.x + 1.5, top, Math.max(2, k.w - 3), bot - top, r); g.fill();
+
+    /* The note name, when the bar is tall enough to hold it legibly. */
+    if(bot - top > 26 && k.w > 17){
+      g.fillStyle = "rgba(0,0,0,.72)";
+      g.font = "600 " + Math.min(15, Math.round(k.w * 0.62)) + "px ui-sans-serif, system-ui, sans-serif";
+      g.textAlign = "center"; g.textBaseline = "bottom";
+      g.fillText(midiShort(n.midi), k.x + k.w/2, bot - 5);
+    }
+  }
+
+  /* The keyboard. White keys first, then black on top, so the overlap is
+     drawn the way a piano actually looks. */
+  for(const m of geo.whites){
+    const k = geo.map[m];
+    if(!k) continue;
+    const a = active[m];
+    g.fillStyle = a ? (a === 2 ? "#ff8a3d" : "#3da8ff") : "#f3efe9";
+    g.fillRect(k.x, kbTop, k.w - 1, kbH);
+    if(((m % 12) + 12) % 12 === 0 && k.w > 20){
+      g.fillStyle = a ? "rgba(0,0,0,.6)" : "#9a9088";
+      g.font = "600 11px ui-sans-serif, system-ui, sans-serif";
+      g.textAlign = "center"; g.textBaseline = "bottom";
+      g.fillText("C" + (Math.floor(m/12) - 1), k.x + k.w/2, H - 6);
+    }
+  }
+  for(let m = geo.lo; m <= geo.hi; m++){
+    if(!isBlackKey(m)) continue;
+    const k = geo.map[m];
+    if(!k) continue;
+    const a = active[m];
+    g.fillStyle = a ? (a === 2 ? "#c9541a" : "#1b6fc4") : "#17120e";
+    g.fillRect(k.x, kbTop, k.w, kbH * 0.62);
+  }
+
+  /* The strike line, where a bar meets its key. */
+  g.fillStyle = "rgba(255,255,255,.3)"; g.fillRect(0, kbTop - 2, W, 2);
+
+  /* Title, chord and clock. */
+  g.textAlign = "left"; g.textBaseline = "top";
+  g.fillStyle = "rgba(255,255,255,.92)";
+  g.font = "600 22px ui-sans-serif, system-ui, sans-serif";
+  g.fillText(model.title, 24, 20);
+  g.fillStyle = "rgba(255,255,255,.45)";
+  g.font = "500 14px ui-sans-serif, system-ui, sans-serif";
+  g.fillText("Keyvoria", 24, 50);
+
+  const chord = sounding.length >= 3 ? nameChordOf(sounding) : "";
+  if(chord){
+    g.textAlign = "center";
+    g.fillStyle = "#ffb070";
+    g.font = "700 34px ui-sans-serif, system-ui, sans-serif";
+    g.fillText(chord, W/2, 24);
+  }
+
+  g.textAlign = "right"; g.fillStyle = "rgba(255,255,255,.55)";
+  g.font = "500 15px ui-sans-serif, system-ui, sans-serif";
+  g.fillText(clockMs(Math.max(0, t)) + " / " + clockMs(model.songMs), W - 24, 24);
+
+  const pct = model.songMs ? Math.max(0, Math.min(1, t / model.songMs)) : 0;
+  g.fillStyle = "rgba(255,255,255,.12)"; g.fillRect(0, 0, W, 4);
+  g.fillStyle = "#ff8a3d"; g.fillRect(0, 0, W * pct, 4);
+}
+
+function clockMs(ms){
+  const s = Math.floor(ms / 1000);
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+
+function videoModel(){
+  const u = upload;
+  const notes = u.notes;
+  const an = analyseSong(notes);
+  const lo = Math.min(an.lowest, kbLo()), hi = Math.max(an.highest, kbHi());
+  return {
+    notes, title: u.title, songMs: an.songMs, analysis: an,
+    geo: keyboardGeometry(lo, hi, VID.W),
+  };
+}
+
+/* The best container this browser will actually record. MP4 first: it plays
+   on an iPhone, an Android, a Mac and a Windows machine without anyone being
+   asked to install anything, which a .webm does not. */
+function pickRecordingMime(){
+  if(typeof MediaRecorder === "undefined") return null;
+  const types = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4;codecs=avc1", "video/mp4",
+                 "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
+  for(const t of types) if(MediaRecorder.isTypeSupported(t)) return t;
+  return null;
+}
+
+let vidJob = null;   /* {recorder, stream, cancelled, raf, onFrame} */
+
+function videoSupported(){ return !!pickRecordingMime(); }
+
+/* Play the song into the audio graph and return the AudioContext time the
+   first note sounds at, so the picture can be lined up with it. Scheduling is
+   done on the Web Audio clock rather than with timers: setTimeout drifts, and
+   a tutorial whose notes land late is worse than no tutorial. */
+function scheduleSongAudio(notes, leadSec){
+  const c = audio();
+  if(!c) return null;
+  const t0 = c.currentTime + leadSec;
+  notes.forEach(n => { try { scheduleNote(n.midi, t0 + n.at/1000, n.dur/1000); } catch(e){} });
+  return t0;
+}
+
+function stopVideoJob(){
+  if(!vidJob) return;
+  vidJob.cancelled = true;
+  if(vidJob.raf) cancelAnimationFrame(vidJob.raf);
+  try { if(vidJob.recorder && vidJob.recorder.state !== "inactive") vidJob.recorder.stop(); } catch(e){}
+  try { if(vidJob.tap) vidJob.tap.disconnect(); } catch(e){}
+  try { allOff(); } catch(e){}
+  vidJob = null;
+}
+
+/* Watch the tutorial here, without recording anything. */
+function playVideoPreview(){
+  const canvas = document.getElementById("synthCanvas");
+  if(!canvas || !upload) return;
+  if(vidJob){ stopVideoJob(); render(); return; }
+  const model = videoModel();
+  const g = canvas.getContext("2d");
+  const lead = 0.12;
+  const startedAudio = scheduleSongAudio(model.notes, lead);
+  const t0 = performance.now() + lead*1000 + VID.LEAD;
+  vidJob = { cancelled: false, preview: true, raf: 0 };
+
+  const frame = () => {
+    if(!vidJob || vidJob.cancelled) return;
+    const t = performance.now() - t0;
+    drawSynthFrame(g, t, model);
+    if(t > model.songMs + VID.TAIL){ stopVideoJob(); render(); return; }
+    vidJob.raf = requestAnimationFrame(frame);
+  };
+  /* The first LEAD milliseconds are the run-up: notes are already falling
+     before the first one sounds, which is how a player knows what is coming. */
+  vidJob.raf = requestAnimationFrame(frame);
+  if(!startedAudio) toast("No audio on this device — the picture still records", true);
+  render();
+}
+
+async function exportTutorialVideo(){
+  if(!upload) return;
+  const mime = pickRecordingMime();
+  if(!mime){ toast("This browser can’t record video — try Chrome or Safari", true); return; }
+  if(vidJob) stopVideoJob();
+
+  const model = videoModel();
+  const canvas = document.getElementById("synthCanvas");
+  if(!canvas) return;
+  const g = canvas.getContext("2d");
+
+  const stream = canvas.captureStream(VID.FPS);
+
+  /* Tap the master bus into the recording. The analyser already hangs off it
+     for the sound check, so one more branch changes nothing audible. */
+  let tap = null;
+  const c = audio();
+  if(c && typeof master !== "undefined" && master){
+    try {
+      tap = c.createMediaStreamDestination();
+      master.connect(tap);
+      tap.stream.getAudioTracks().forEach(tr => stream.addTrack(tr));
+    } catch(e){ tap = null; }
+  }
+
+  let recorder;
+  try { recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4_000_000 }); }
+  catch(e){ toast("This browser refused to start recording", true); return; }
+
+  const chunks = [];
+  recorder.ondataavailable = e => { if(e.data && e.data.size) chunks.push(e.data); };
+
+  const finished = new Promise(res => { recorder.onstop = res; });
+  const lead = 0.18;
+  const startedAudio = scheduleSongAudio(model.notes, lead);
+  const t0 = performance.now() + lead*1000 + VID.LEAD;
+  const totalMs = model.songMs + VID.LEAD + VID.TAIL;
+
+  vidJob = { recorder, stream, tap, cancelled: false, preview: false, raf: 0, pct: 0 };
+  recorder.start(1000);
+  render();
+
+  const frame = () => {
+    if(!vidJob || vidJob.cancelled) return;
+    const t = performance.now() - t0;
+    drawSynthFrame(g, t, model);
+    const done = (t + VID.LEAD) / totalMs;
+    vidJob.pct = Math.max(0, Math.min(99, Math.round(done * 100)));
+    const lab = document.getElementById("vidpct");
+    if(lab) lab.textContent = vidJob.pct + "%";
+    const bar = document.getElementById("vidbar");
+    if(bar) bar.style.width = vidJob.pct + "%";
+    if(t > model.songMs + VID.TAIL){
+      try { recorder.stop(); } catch(e){}
+      return;
+    }
+    vidJob.raf = requestAnimationFrame(frame);
+  };
+  vidJob.raf = requestAnimationFrame(frame);
+  if(!startedAudio) toast("No audio on this device — recording the picture only", true);
+
+  await finished;
+  const cancelled = !vidJob || vidJob.cancelled;
+  try { if(tap) tap.disconnect(); } catch(e){}
+  try { allOff(); } catch(e){}
+  vidJob = null;
+
+  if(cancelled){ render(); return; }
+  if(!chunks.length){ toast("Nothing was recorded — try again", true); render(); return; }
+
+  const blob = new Blob(chunks, { type: mime });
+  const ext = mime.indexOf("mp4") === 0 || mime.indexOf("video/mp4") === 0 ? "mp4" : "webm";
+  upload.videoBlob = blob;
+  upload.videoExt = ext;
+  render();
+  saveFile(songFileName() + "-tutorial." + ext, blob, "Tutorial video saved", mime);
+}
+
+function screenVideo(){
+  const u = upload;
+  if(!u) return screenUpload();
+  const an = u.videoAnalysis || (u.videoAnalysis = analyseSong(u.notes));
+  const recording = !!(vidJob && !vidJob.preview);
+  const previewing = !!(vidJob && vidJob.preview);
+  const supported = videoSupported();
+  const mins = Math.max(1, Math.round((an.songMs + VID.LEAD + VID.TAIL) / 60000));
+
+  return '<div class="exhead">'+
+      '<button class="iconbtn" data-act="closevideo" aria-label="Close">'+svg(IC.close,13)+'</button>'+
+      '<div class="h2">Tutorial video</div><div style="width:34px"></div></div>'+
+    '<div class="exbody">'+
+      '<canvas id="synthCanvas" class="synthcv" width="'+VID.W+'" height="'+VID.H+'"></canvas>'+
+
+      (u.isPreview
+        ? '<div class="prevbanner"><span>Free preview · first 30 seconds</span>'+
+          '<button class="btn sm gold" data-act="unlockfull">Unlock full song</button></div>'
+        : '')+
+
+      (recording
+        ? '<div class="card">'+
+            '<div class="row"><span class="kvk">Recording…</span>'+
+              '<span class="kvv tnum" id="vidpct">0%</span></div>'+
+            '<div class="bar" style="margin-top:9px"><div class="barfill" id="vidbar" style="width:0%"></div></div>'+
+            '<div class="faint" style="margin-top:8px">Recording happens in real time, so this takes about '+
+              'as long as the song. Keep this screen open — switching tabs can pause it.</div>'+
+            '<button class="btn ghost block" style="margin-top:10px" data-act="cancelvideo">Stop recording</button>'+
+          '</div>'
+        : '<div class="card">'+
+            '<div class="kv"><span class="kvk">Notes</span><span class="kvv tnum">'+an.noteCount+'</span></div>'+
+            '<div class="kv"><span class="kvk">Chords named</span><span class="kvv tnum">'+an.chordCount+'</span></div>'+
+            '<div class="kv"><span class="kvk">Length</span><span class="kvv tnum">'+clockMs(an.songMs)+'</span></div>'+
+            '<div class="kv"><span class="kvk">Range</span><span class="kvv">'+midiName(an.lowest)+' – '+midiName(an.highest)+'</span></div>'+
+          '</div>'+
+          '<button class="btn block" data-act="previewvideo">'+(previewing?"Stop":"Watch it here")+'</button>'+
+          (supported
+            ? '<button class="btn gold block" data-act="makevideo">Download tutorial video</button>'+
+              '<div class="faint center">Records in real time — about '+mins+' minute'+(mins===1?"":"s")+
+                '. Saves as .'+(pickRecordingMime().indexOf("mp4")>=0?"mp4":"webm")+', which plays on a phone or a computer.</div>'
+            : '<div class="notice">This browser can’t record video. Chrome, Edge or Safari can — '+
+              'the tutorial still plays here on any browser.</div>')+
+          (u.videoBlob
+            ? '<button class="btn ghost block" data-act="savevideoagain">Save it again</button>'
+            : ''))+
+    '</div>';
+}
+
 /* ============================ render ============================ */
 const SCREENS = {
   home:screenMenu,
   signin:screenSignIn, awaitauth:screenAwaitAuth, namesetup:screenNameSetup, account:screenAccount, ladder:screenLadder, earmode:screenEarMode, play:screenPlay, summary:screenSummary,
   library:screenLibrary, freeplay:screenFreeplay, profile:screenProfile,
-  paywall:screenPaywall, cancel:screenCancel,
+  paywall:screenPaywall, cancel:screenCancel, video:screenVideo,
   checkout:screenCheckout, walletsheet:screenWallet, receipt:screenReceipt,
   awaitpay:screenAwaitPay,
   achievements:screenAchievements, card:screenCard,
@@ -6221,23 +6740,37 @@ document.addEventListener("click", e => {
       tut = { speed:1, mode:"listen", loop:false, pos:0, playing:false, timers:[] };
       go("tutorial"); break;
     case "savemidi": {
-      /* .mid is not on the viewer save allowlist, so the bytes go out base64 in a
-         .txt with the decode line included. The shipping app writes a real .mid. */
-      const name = upload.title.replace(/[^\w -]/g,"").trim().replace(/\s+/g,"-") || "keyvoria";
-      saveFile(name+".midi.b64.txt",
-        "Keyvoria MIDI export — base64\n" +
-        "Decode:  base64 -d " + name + ".midi.b64.txt > " + name + ".mid\n\n" +
-        b64(upload.midi),
-        "MIDI saved (base64)");
+      const name = songFileName();
+      /* A real browser gets real bytes. Only the artifact preview needs the
+         base64 detour, because .mid is not on its save allowlist. */
+      if(savesThroughBridge()){
+        saveFile(name+".midi.b64.txt",
+          "Keyvoria MIDI export — base64\n" +
+          "Decode:  base64 -d " + name + ".midi.b64.txt > " + name + ".mid\n\n" +
+          b64(upload.midi),
+          "MIDI saved (base64)");
+      } else {
+        saveFile(name+".mid", upload.midi, "MIDI file saved", "audio/midi");
+      }
       break;
     }
     case "savesheet": {
-      const name = upload.title.replace(/[^\w -]/g,"").trim().replace(/\s+/g,"-") || "keyvoria";
+      const name = songFileName();
       svgToPngBlob(upload.sheetPrint, 620, parseInt(upload.sheetPrintH,10)||600)
         .then(blob => saveFile(name+"-sheet.png", blob, "Sheet music saved"))
         .catch(() => toast("Couldn’t render the sheet music", true));
       break;
     }
+    case "previewvideo": playVideoPreview(); break;
+    case "makevideo":    exportTutorialVideo(); break;
+    case "cancelvideo":  stopVideoJob(); render(); break;
+    case "closevideo":   stopVideoJob(); go(upload && upload.midi ? "result" : "home"); break;
+    case "savevideoagain":
+      if(upload && upload.videoBlob){
+        saveFile(songFileName()+"-tutorial."+(upload.videoExt||"mp4"),
+                 upload.videoBlob, "Tutorial video saved");
+      }
+      break;
     case "speed":
       tutStop(); tut.speed = parseFloat(el.dataset.v); render(); break;
     case "tutmode":
