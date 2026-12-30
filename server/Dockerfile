@@ -29,6 +29,11 @@ COPY server/src ./src
 # app's own requests possible at all.
 COPY prototype/keyvoria-playable.html ./public/keyvoria.html
 
+# The song library's notes, served at /library.json. Kept out of the page so
+# that visitors who never open the library never download a quarter of a
+# megabyte of Beethoven.
+COPY prototype/library.json ./public/library.json
+
 # Run as a non-root user: a process that never needs to write to disk should not
 # be able to.
 USER node
