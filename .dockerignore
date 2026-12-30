@@ -6,8 +6,12 @@
 assets
 docs
 prototype
-# ...except the app page itself, which the server serves at /.
+# ...except the two files the server actually serves. Anything the Dockerfile
+# COPYs out of prototype/ MUST be re-included here, or the build fails at that
+# COPY with the file "not found" — which it is, because the context excludes
+# it. server/test/dockerfile.test.js checks the two lists agree.
 !prototype/keyvoria-playable.html
+!prototype/library.json
 server/test
 server/node_modules
 server/DEPLOY.md
