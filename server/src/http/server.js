@@ -21,7 +21,7 @@ import { createMatchmaker } from "../competition/matchmaking.js";
 import { createStripe } from "../billing/stripe.js";
 import { createOidc, PROVIDER_IDS, overrideProviderEndpoints, checkClientId } from "../auth/oidc.js";
 import { createAuthFlow } from "../auth/pending.js";
-import { loadWebApp } from "./webapp.js";
+import { loadWebApp, loadLibraryData } from "./webapp.js";
 
 const PORT = Number(process.env.PORT || 8787);
 const DEV_AUTH = process.env.KEYVORIA_DEV_AUTH === "1";
@@ -203,6 +203,8 @@ for (const id of PROVIDER_IDS) {
 // ------------------------------------------------------------------- the app
 // Served from this origin so the page can actually call this API; see webapp.js.
 const webApp = await loadWebApp();
+const libraryData = await loadLibraryData();
+if (libraryData) banner.push(`song library: /library.json (${Math.round(libraryData.bytes / 1024)}KB)`);
 banner.push(webApp ? `app page: served at / (${Math.round(webApp.bytes / 1024)}KB)`
                    : "app page: not bundled (API only)");
 
@@ -210,6 +212,7 @@ const app = createApp({
   store,
   stripe,
   webApp,
+  libraryData,
   oidc,
   authFlow,
   matchmaker: createMatchmaker(),

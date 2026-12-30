@@ -53,6 +53,32 @@ export async function loadWebApp({ path = join(here, "../../public/keyvoria.html
 }
 
 /**
+ * The song library's note data, served separately from the page.
+ *
+ * WHY SEPARATELY. The complete pieces are about 200KB of note data. Bundling
+ * them into the page would make every visitor download them — including
+ * everyone on the free plan, who cannot open the library at all. Served from
+ * here, the app fetches the file the first time someone opens a piece, and
+ * the browser caches it from then on.
+ */
+export async function loadLibraryData({ path = join(here, "../../public/library.json"), log = console.log } = {}) {
+  let text;
+  try {
+    text = await readFile(path, "utf8");
+  } catch {
+    /* Not fatal. Without it the library's complete pieces cannot be played,
+       and the app says so; everything else is unaffected. */
+    log("[keyvoria] song library data not bundled — the library's full pieces are unavailable");
+    return null;
+  }
+  return {
+    text,
+    bytes: Buffer.byteLength(text),
+    etag: '"' + createHash("sha256").update(text).digest("hex").slice(0, 32) + '"',
+  };
+}
+
+/**
  * A JavaScript string literal safe to place inside an HTML <script> element.
  *
  * JSON.stringify alone is NOT enough, and believing otherwise is the usual way

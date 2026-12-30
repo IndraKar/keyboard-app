@@ -819,3 +819,47 @@ test("health leaks no connection details", async () => {
     }
   });
 });
+
+/* These two build the app directly: withServer threads its arguments into
+   `config`, and libraryData is an app-level option beside the store. */
+async function withLibraryServer(libraryData, fn) {
+  const app = createApp({
+    store: createMemoryStore(),
+    matchmaker: createMatchmaker(),
+    libraryData,
+    config: { sessionSecret: SECRET },
+  });
+  const server = http.createServer(app);
+  await new Promise((r) => server.listen(0, r));
+  try {
+    await fn(`http://127.0.0.1:${server.address().port}`);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+}
+
+test("the song library's notes are served, cached, and not behind the auth gate", async () => {
+  /* The notes are public-domain music and the page fetches them before any
+     token exists; gating the bytes would break the library for a paying
+     user whose session had not loaded yet. The paywall is on the screen. */
+  const text = JSON.stringify({ "fur-elise": "0,4a,1b,0" });
+  await withLibraryServer({ text, bytes: Buffer.byteLength(text), etag: '"abc123"' }, async (base) => {
+    const res = await fetch(base + "/library.json");
+    assert.equal(res.status, 200, "no Authorization header was sent, and none is needed");
+    assert.match(res.headers.get("content-type"), /application\/json/);
+    assert.equal(res.headers.get("etag"), '"abc123"');
+    assert.deepEqual(await res.json(), { "fur-elise": "0,4a,1b,0" });
+
+    const again = await fetch(base + "/library.json", { headers: { "if-none-match": '"abc123"' } });
+    assert.equal(again.status, 304, "an unchanged file must revalidate, not resend a quarter of a megabyte");
+    assert.equal(await again.text(), "");
+  });
+});
+
+test("a server without the library data says so instead of failing oddly", async () => {
+  await withLibraryServer(null, async (base) => {
+    const res = await fetch(base + "/library.json");
+    assert.equal(res.status, 404);
+    assert.equal((await res.json()).error, "no_library_data");
+  });
+});

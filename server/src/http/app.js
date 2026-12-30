@@ -195,6 +195,7 @@ export function createApp({
   matchmaker,
   stripe = null,          // createStripe(...) in production; null disables checkout
   webApp = null,          // loadWebApp(...) — the app page, served from this origin
+  libraryData = null,     // loadLibraryData(...) — the song library's notes
   oidc = null,            // createOidc(...) in production; null disables sign-in
   authFlow = null,        // createAuthFlow(...) — in-flight logins
   config = {},
@@ -323,6 +324,25 @@ export function createApp({
           "referrer-policy": "same-origin",
         });
         return res.end(html);
+      }
+
+      /* The song library's notes. Unauthenticated like the page itself: it is
+         public-domain music, and the paywall is on reaching the library in
+         the app, not on the bytes. */
+      if (method === "GET" && url.pathname === "/library.json") {
+        if (!libraryData) return send(res, 404, { error: "no_library_data" });
+        if ((req.headers["if-none-match"] || "") === libraryData.etag) {
+          res.writeHead(304, { etag: libraryData.etag });
+          return res.end();
+        }
+        res.writeHead(200, {
+          "content-type": "application/json; charset=utf-8",
+          "content-length": libraryData.bytes,
+          etag: libraryData.etag,
+          "cache-control": "no-cache",
+          "x-content-type-options": "nosniff",
+        });
+        return res.end(libraryData.text);
       }
 
       if (method === "GET" && url.pathname === "/health") {
