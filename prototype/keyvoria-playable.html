@@ -2456,6 +2456,13 @@ function screenMenu(){
         (S.premium ? 'Sheet music and a note-by-note tutorial from your file'
                 : 'MIDI file to sheet music and a tutorial')+'</span></span>'+
       (S.premium ? '' : '<span class="pill">Premium</span>')+'</button>'+
+    '<button class="tile gold" data-act="songlibrary">'+
+      '<span class="ticon gold">\u{1F3BC}</span>'+
+      '<span class="grow"><span class="ttitle" style="display:block">Song library</span>'+
+      '<span class="tsub" style="display:block">'+
+        (S.premium ? LIBRARY_COUNT+' famous pieces \u00b7 falling notes, score and MIDI'
+                : LIBRARY_COUNT+' famous pieces, played as falling notes')+'</span></span>'+
+      (S.premium ? '' : '<span class="pill">Premium</span>')+'</button>'+
     '<button class="tile'+(S.premium?" warm":"")+'" data-act="competition">'+
       '<span class="ticon">\u{1F3C1}</span>'+
       '<span class="grow"><span class="ttitle" style="display:block">Competition</span>'+
@@ -3592,7 +3599,10 @@ function downloadBlob(filename, blob){
 
 function songFileName(){
   const t = (upload && upload.title) || "keyvoria";
-  return t.replace(/[^\w -]/g,"").trim().replace(/\s+/g,"-") || "keyvoria";
+  /* Accents become their plain letters rather than vanishing: stripping them
+     outright turned "F\u00fcr Elise" into "Fr-Elise". */
+  return t.normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+          .replace(/[^\w -]/g,"").trim().replace(/\s+/g,"-") || "keyvoria";
 }
 
 async function saveFile(filename, data, okMsg, mime){
@@ -3871,7 +3881,7 @@ async function startJob(){
   if(!job) return;
 
   jobPaint(1, 8); await nextFrame();
-  upload.sheetKey = detectKey(notes).K.name;
+  upload.sheetKey = detectKey(notes).label;
   if(!job) return;
 
   /* The long part, and the one that grows with the song. */
@@ -3910,7 +3920,7 @@ function buildOutputs(){
   const built = buildScore(notes, upload.bpm, SCORE_MAX_BARS);
   upload.sheetBars = built.barCount;
   upload.sheetTruncated = built.truncated;
-  upload.sheetKey = detectKey(notes).K.name;
+  upload.sheetKey = detectKey(notes).label;
   upload.midi  = buildMidi(notes, upload.bpm);
   upload.sheet = scoreSVG(notes, upload.bpm, {width:300, barsPerSystem:2});
   upload.sheetPrint = scoreSVG(notes, upload.bpm, {width:620, barsPerSystem:4, print:true});
@@ -3991,7 +4001,9 @@ function screenResult(){
       '</div>'+
 
       '<button class="btn block" data-act="opentutorial">Practise this song</button>'+
-      '<button class="btn ghost block" data-go="upload">Upload another file</button>'+
+      (u.source === "library"
+        ? '<button class="btn ghost block" data-go="library">Back to the library</button>'
+        : '<button class="btn ghost block" data-go="upload">Upload another file</button>')+
     '</div>';
 }
 
@@ -4041,6 +4053,8 @@ function premiumFeatures(){
        file" was the selling line while only MIDI input is transcribed at all;
        an audio upload returns a sample. Promising that on a paid plan earns
        refunds, and deserves them. */
+    ["The song library", "Famous pieces \u2014 classical, ragtime, blues and folk \u2014 played "+
+      "as falling notes over the keyboard, with the score and the MIDI file"],
     ["Import a MIDI file", "Turn a MIDI file into sheet music and a note-by-note tutorial"],
     ["Competition Mode", "Race friends in a room, or the computer \u2014 up to "+COMP_MAX_PLAYERS+" players"],
     ["Tier 4", "The expert tier in Ear Training, Sight-Reading and Playback & Repeat"],
@@ -5997,9 +6011,20 @@ function detectKey(notes){
     MAJOR_SCALE.forEach(iv => { fit += hist[(tonicPc + iv) % 12]; });
     const accidentals = K.sharps + K.flats;
     if(!best || fit > best.fit || (fit === best.fit && accidentals < best.accidentals)){
-      best = { id: k, K, fit, accidentals };
+      best = { id: k, K, fit, accidentals, tonicPc };
     }
   });
+
+  /* A key signature cannot tell major from its relative minor — they share
+     one. Deciding by name alone called F\u00fcr Elise C major. So weigh the two
+     tonic triads against each other, and count the raised seventh, which a
+     minor piece has and its relative major does not. */
+  const rel = (best.tonicPc + 9) % 12;
+  const triad = (root, third) => hist[root] + hist[(root+third)%12] + hist[(root+7)%12];
+  const major = triad(best.tonicPc, 4);
+  const minor = triad(rel, 3) + hist[(rel+11)%12] * 1.5;
+  best.isMinor = minor > major;
+  best.label = best.isMinor ? best.K.minor : best.K.name;
   return best;
 }
 
@@ -6296,6 +6321,373 @@ function scoreSVG(notes, bpm, opts){
   }
   out.push('</svg>');
   return out.join("");
+}
+
+
+/* ======================= the song library ================================
+   Famous pieces, playable the way the uploaded files are: falling notes over
+   the keyboard, with the score and a MIDI download alongside.
+
+   Everything in here is public domain. Classical, ragtime, early blues and
+   traditional song are out of copyright and can be sold. The hits of rock,
+   pop, rap and metal are not: those are licensed compositions, and shipping
+   an arrangement of one without a publisher's licence is infringement, so
+   they are not here. See LIBRARY_LICENSED below for how they would slot in.
+
+   Pieces are written in a small notation rather than note objects, because a
+   readable line can be checked against the music by eye:
+
+     "E5 D#5 | E5 D#5 E5 B4 D5 C5 | A4:q"
+
+   A token is a note name with its octave (C4 is middle C), optionally with a
+   duration. Durations stay in force until changed, so a run of eighths is
+   written once. Chords join with +, rests are r, and | is ignored. */
+
+const DUR_BEATS = { w:4, h:2, q:1, e:0.5, s:0.25, t:1/3, x:0.125 };
+const DSL_NOTE = /^([A-Ga-g])([#b]?)(-?\d)$/;
+const PITCH_CLASS = { C:0, D:2, E:4, F:5, G:7, A:9, B:11 };
+
+function dslNoteToMidi(tok){
+  const m = DSL_NOTE.exec(tok);
+  if(!m) return null;
+  const base = PITCH_CLASS[m[1].toUpperCase()];
+  const acc = m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0;
+  return (parseInt(m[3],10) + 1) * 12 + base + acc;
+}
+
+/* One voice -> notes in beats. Unparseable tokens are skipped rather than
+   thrown: a typo in one chord should not cost the whole piece. */
+function parseVoice(text){
+  const out = [];
+  let beat = 0, dur = 0.5;          /* eighths until told otherwise */
+  String(text || "").split(/\s+/).forEach(raw => {
+    if(!raw || raw === "|") return;
+    let tok = raw, dotted = false, len = null;
+    const colon = tok.indexOf(":");
+    if(colon >= 0){
+      let d = tok.slice(colon+1); tok = tok.slice(0, colon);
+      if(d.endsWith(".")){ dotted = true; d = d.slice(0,-1); }
+      if(DUR_BEATS[d] !== undefined) len = DUR_BEATS[d] * (dotted ? 1.5 : 1);
+    }
+    if(len !== null) dur = len;
+    if(tok === "r"){ beat += dur; return; }
+    const midis = tok.split("+").map(dslNoteToMidi).filter(n => n !== null);
+    midis.forEach(midi => out.push({ midi, beat, beats: dur }));
+    beat += dur;
+  });
+  return out;
+}
+
+/* A piece becomes exactly the note shape an uploaded file produces, so the
+   video, the score and the MIDI export all work on it unchanged. */
+function songToNotes(song){
+  const bpm = song.bpm || 100;
+  const msPerBeat = 60000 / bpm;
+  const notes = [];
+  const add = (voice, trk) => parseVoice(voice).forEach(n => notes.push({
+    midi: n.midi, trk,
+    at: Math.round(n.beat * msPerBeat),
+    /* a breath between repeated notes, so they are heard as separate */
+    dur: Math.max(90, Math.round(n.beats * msPerBeat) - 12),
+  }));
+  add(song.rh, 0);
+  if(song.lh) add(song.lh, 1);
+  notes.sort((a,b) => a.at - b.at || a.midi - b.midi);
+  return notes;
+}
+
+function songLengthMs(song){
+  const n = songToNotes(song);
+  return n.length ? Math.max.apply(null, n.map(x => x.at + x.dur)) : 0;
+}
+
+/* Simplified piano arrangements, not urtext editions: the melody as everyone
+   knows it, with a left hand plain enough to learn from. Dates are the year
+   of composition, which is what puts each one in the public domain. */
+const LIBRARY = [
+{ genre:"Classical", era:"1600–1900", icon:"\u{1F3BB}", artists:[
+
+  { name:"Ludwig van Beethoven", life:"1770\u20131827", songs:[
+    { id:"fur-elise", title:"F\u00fcr Elise", year:1810, bpm:72, level:3,
+      rh:"E5:s D#5 E5 D#5 E5 B4 D5 C5 A4:q r:e C4:s E4 A4 B4:q r:e E4:s G#4 B4 "+
+         "C5:q r:e E4:s E5 D#5 E5 D#5 E5 B4 D5 C5 A4:q r:e C4:s E4 A4 "+
+         "B4:q r:e E4:s C5 B4 A4:h",
+      lh:"r:h A2+E3+A3:w E2+E3+G#3:w A2+E3+A3:w A2+E3+A3:h E2+E3+B3:h A2+E3+A3:h" },
+    { id:"ode-to-joy", title:"Ode to Joy", year:1824, bpm:112, level:1,
+      rh:"E4:q E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 E4:q. D4:e D4:h "+
+         "E4:q E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 D4:q. C4:e C4:h",
+      lh:"C3+G3:w G2+D3:w C3+G3:w G2+D3:w C3+G3:w G2+D3:w C3+G3:w C3+G3:w" },
+    { id:"moonlight", title:"Moonlight Sonata \u2014 first movement", year:1801, bpm:54, level:3,
+      rh:"G#3:t C#4 E4 G#3 C#4 E4 G#3 C#4 E4 G#3 C#4 E4 "+
+         "A3 C#4 E4 A3 C#4 E4 A3 D4 F#4 A3 D4 F#4 "+
+         "G#3 B#3 F#4 G#3 C#4 E4 G#3 C#4 D#4 F#3 B#3 D#4",
+      lh:"C#2+C#3:w B1+B2:w A1+A2:w F#1+F#2:h G#1+G#2:h" } ]},
+
+  { name:"Wolfgang Amadeus Mozart", life:"1756\u20131791", songs:[
+    { id:"alla-turca", title:"Rondo alla Turca", year:1783, bpm:120, level:4,
+      rh:"B4:s A4 G#4 A4 C5:e r:e D5:s C5 B4 C5 E5:e r:e "+
+         "F5:s E5 D#5 E5 B5:e r:e A5:s G5 F#5 G5 B5:e r:e "+
+         "C6:e A5 B5 C6 B5 A5 G#5 A5 B5 A5 G#5 A5 C6:q",
+      lh:"A2+E3:h A2+E3:h A2+E3:h A2+E3:h E2+B2:h E2+B2:h A2+E3:w" },
+    { id:"twinkle", title:"Twinkle, Twinkle, Little Star", year:1785, bpm:100, level:1,
+      rh:"C4:q C4 G4 G4 A4 A4 G4:h F4:q F4 E4 E4 D4 D4 C4:h "+
+         "G4:q G4 F4 F4 E4 E4 D4:h G4:q G4 F4 F4 E4 E4 D4:h",
+      lh:"C3+E3:h F2+C3:h F2+A2:h C3+G3:h F2+A2:h G2+D3:h C3+E3:h "+
+         "C3+E3:h C3+G3:h C3+F3:h G2+D3:h G2+B2:h C3+G3:h C3+F3:h G2+D3:h G2+B2:h" } ]},
+
+  { name:"Johann Sebastian Bach", life:"1685\u20131750", songs:[
+    { id:"prelude-c", title:"Prelude in C major, BWV 846", year:1722, bpm:76, level:2,
+      rh:"G4:s C5 E5 G4 C5 E5 G4 C5 E5 G4 C5 E5 "+
+         "A4 D5 F5 A4 D5 F5 A4 D5 F5 A4 D5 F5 "+
+         "G4 D5 F5 G4 D5 F5 G4 D5 F5 G4 D5 F5 "+
+         "G4 C5 E5 G4 C5 E5 G4 C5 E5 G4 C5 E5",
+      lh:"C3+E3:w C3+D3:w B2+D3:w C3+E3:w" },
+    { id:"minuet-g", title:"Minuet in G major", year:1725, bpm:120, level:2,
+      rh:"D5:q G4:e A4 B4 C5 D5:q G4 G4 E5:q C5:e D5 E5 F#5 G5:q G4 G4 "+
+         "C5:q D5:e C5 B4 A4 B4:q C5:e B4 A4 G4 F#4:q G4:e A4 B4 G4 A4:h.",
+      lh:"G2+B2+D3:h. G2+B2+D3:h. C3+E3+G3:h. G2+B2+D3:h. "+
+         "C3+E3+G3:h. D3+F#3+A3:h. D3+F#3+A3:h. G2+B2+D3:h." } ]},
+
+  { name:"Fr\u00e9d\u00e9ric Chopin", life:"1810\u20131849", songs:[
+    { id:"prelude-7", title:"Prelude in A major, Op. 28 No. 7", year:1839, bpm:60, level:2,
+      rh:"r:e C#5:s E5 C#5:q. B4:s C#5 B4:q. A4:s B4 A4:q. G#4:s A4 "+
+         "B4:h. r:e C#5:s E5 C#5:q. B4:s C#5 B4:q. A4:s B4 "+
+         "D5:q. C#5:s D5 C#5:h.",
+      lh:"A2+E3+A3:h. E2+E3+G#3:h. A2+E3+A3:h. E2+E3+B3:h. "+
+         "A2+E3+A3:h. E2+E3+G#3:h. B2+F#3+B3:h. A2+E3+A3:h." },
+    { id:"nocturne-9-2", title:"Nocturne in E-flat, Op. 9 No. 2", year:1832, bpm:66, level:4,
+      rh:"Bb4:q. G5:e F5:q Eb5:e F5 Eb5:q. Bb4:e Eb5:h. "+
+         "Bb4:q. G5:e F5:q Eb5:e F5 Bb5:h. Ab5:q G5:e F5 Eb5:h.",
+      lh:"Eb2+Bb2+Eb3:h. Bb2+F3+Bb3:h. Eb2+Bb2+Eb3:h. "+
+         "Eb2+Bb2+Eb3:h. Bb2+F3+Bb3:h. Eb2+Bb2+Eb3:h." } ]},
+
+  { name:"Johann Pachelbel", life:"1653\u20131706", songs:[
+    { id:"canon-d", title:"Canon in D", year:1680, bpm:64, level:2,
+      rh:"F#5:h E5 D5 C#5 B4 A4 B4 C#5 "+
+         "D5:q F#5 A5 G5 F#5 D5 F#5 E5 D5:h",
+      lh:"D3+A3:h A2+E3:h B2+F#3:h F#2+C#3:h G2+D3:h D2+A2:h G2+D3:h A2+E3:h "+
+         "D3+A3:h A2+E3:h B2+F#3:h F#2+C#3:h G2+D3:h D2+A2:h G2+D3:h A2+E3:h" } ]},
+
+  { name:"Erik Satie", life:"1866\u20131925", songs:[
+    { id:"gymnopedie", title:"Gymnop\u00e9die No. 1", year:1888, bpm:60, level:2,
+      rh:"r:h. r:h. F#5:h. A5:q r:q C#5:q F#5:h. E5:h. "+
+         "D5:q C#5 B4 C#5:h. A4:h.",
+      lh:"G2:q D3+F#3+B3:q r G2:q D3+F#3+A3:q r "+
+         "D2:q A2+C#3+F#3:q r D2:q A2+C#3+F#3:q r "+
+         "G2:q D3+F#3+B3:q r G2:q D3+F#3+A3:q r "+
+         "D2:q A2+C#3+F#3:q r D2:q A2+C#3+E3:q r" } ]},
+
+  { name:"Edvard Grieg", life:"1843\u20131907", songs:[
+    { id:"mountain-king", title:"In the Hall of the Mountain King", year:1875, bpm:100, level:3,
+      rh:"B3:e C#4 D4 E4 F#4 D4 F#4:q E4:e D4 B3 D4 C#4 B3 C#4:q "+
+         "B3:e C#4 D4 E4 F#4 D4 F#4:q A4:e F#4 D4 F#4 E4:h",
+      lh:"B1+B2:h B1+B2:h E2+E3:h B1+B2:h B1+B2:h B1+B2:h E2+E3:h B1+B2:h" } ]},
+
+  { name:"Pyotr Ilyich Tchaikovsky", life:"1840\u20131893", songs:[
+    { id:"swan-lake", title:"Swan Lake \u2014 main theme", year:1876, bpm:92, level:3,
+      rh:"B4:q E5:h. r:q G5:e F#5 E5:q B4 E5:h. r:q G5:e F#5 "+
+         "E5:q A4 C5 E5 D5:h. r:h",
+      lh:"E2+B2+E3:w E2+B2+E3:w E2+B2+E3:w A2+E3+A3:w D3+F#3:h E2+B2:h" },
+    { id:"sugar-plum", title:"Dance of the Sugar Plum Fairy", year:1892, bpm:100, level:4,
+      rh:"E5:e B4 G#4 B4 E5 B4 G#4 B4 E5:s F5 E5 D#5 E5:e B4 G#4 B4 "+
+         "D5:e B4 F#4 B4 D5 B4 F#4 B4 C#5:e A4 E4 A4 C#5 A4 E4 A4",
+      lh:"E2+E3:w E2+E3:w B1+B2:w A1+A2:w" } ]},
+
+  { name:"Georges Bizet", life:"1838\u20131875", songs:[
+    { id:"habanera", title:"Habanera, from Carmen", year:1875, bpm:96, level:3,
+      rh:"D5:q C#5:e C5 B4 Bb4 A4:q. Bb4:e A4 G#4 A4:q. Bb4:e "+
+         "A4:q G#4:e A4 Bb4 A4 G#4:q. A4:e D5:h",
+      lh:"D2+A2+D3:h D2+A2+D3:h A1+E2+A2:h A1+E2+A2:h "+
+         "D2+A2+D3:h D2+A2+D3:h A1+E2+A2:h D2+A2+D3:h" } ]},
+
+  { name:"Johannes Brahms", life:"1833\u20131897", songs:[
+    { id:"hungarian-5", title:"Hungarian Dance No. 5", year:1869, bpm:120, level:4,
+      rh:"F#5:q. A5:e G#5:q F#5:e E5 F#5:q. A5:e G#5:q F#5:e E5 "+
+         "D5:e C#5 D5 E5 F#5:q E5 D5:h",
+      lh:"F#2+C#3:h B2+F#3:h F#2+C#3:h C#3+G#3:h "+
+         "F#2+C#3:h B2+F#3:h C#3+G#3:h F#2+C#3:h" } ]} ]},
+
+{ genre:"Ragtime & Early Jazz", era:"1890–1920", icon:"\u{1F3B7}", artists:[
+
+  { name:"Scott Joplin", life:"1868\u20131917", songs:[
+    { id:"entertainer", title:"The Entertainer", year:1902, bpm:90, level:4,
+      rh:"D5:s E5 C5 A4:e B4:s r B4:s C5:e r:s C5:s D5:e C5:s "+
+         "A4:e r:s A4:s B4 A4 G4 A4:e r:s A4:s C5:e D5:s E5:e C5:s A4:e F4:s "+
+         "D5:e C5:s A4:e r:s C5:s E5 C5 A4 C5:e A4:s F4:e r:s",
+      lh:"C3+E3+G3:q C2:q C3+E3+G3:q G2:q C3+E3+G3:q C2:q C3+E3+G3:q G2:q "+
+         "C3+E3+G3:q C2:q C3+E3+G3:q G2:q C3+E3+G3:q C2:q C3+E3+G3:q G2:q" },
+    { id:"maple-leaf", title:"Maple Leaf Rag", year:1899, bpm:96, level:5,
+      rh:"Ab4:s B4 C5 Eb5:e C5:s Eb5 C5:e Eb5:s C5:e Ab4:s "+
+         "B4:s C5 Eb5 C5 Eb5 C5 Ab4 Eb4 "+
+         "Ab4:s B4 C5 Eb5:e C5:s Eb5 C5:e F5:s Eb5:e C5:s Ab4:q",
+      lh:"Ab2:q Eb3+Ab3+C4:q Ab2:q Eb3+Ab3+C4:q "+
+         "Ab2:q Eb3+Ab3+C4:q Ab2:q Eb3+Ab3+C4:q "+
+         "Ab2:q Eb3+Ab3+C4:q Ab2:q Eb3+Ab3+C4:q" } ]},
+
+  { name:"W. C. Handy", life:"1873\u20131958", songs:[
+    { id:"st-louis-blues", title:"St. Louis Blues", year:1914, bpm:88, level:3,
+      rh:"G4:e Bb4 C5 Eb5:q D5:e C5 G4:h "+
+         "G4:e Bb4 C5 Eb5:q D5:e C5 G4:h "+
+         "C5:e Eb5 F5 G5:q F5:e Eb5 C5:h",
+      lh:"C3+Eb3+G3:w C3+Eb3+G3:w F2+Ab2+C3:w F2+Ab2+C3:w "+
+         "C3+Eb3+G3:w G2+B2+D3:w" } ]},
+
+  { name:"Traditional (New Orleans)", life:"c. 1890s", songs:[
+    { id:"saints", title:"When the Saints Go Marching In", year:1896, bpm:120, level:1,
+      rh:"C4:q E4 F4 G4:h. r:q C4:q E4 F4 G4:h. r:q "+
+         "C4:q E4 F4 G4:q E4 C4 E4 D4:h. r:q "+
+         "E4:q E4 D4 C4:q C4 E4 G4:q G4 F4 E4:q F4 G4 E4 C4 D4 C4:h.",
+      lh:"C3+E3+G3:w C3+E3+G3:w C3+E3+G3:w C3+E3+G3:w "+
+         "C3+E3+G3:w G2+B2+D3:w C3+E3+G3:w F2+A2+C3:w C3+E3+G3:w G2+B2+D3:w C3+E3+G3:w" } ]} ]},
+
+{ genre:"Blues & Folk", era:"traditional", icon:"\u{1F3B8}", artists:[
+
+  { name:"Traditional", life:"public domain", songs:[
+    { id:"house-rising-sun", title:"The House of the Rising Sun", year:1900, bpm:76, level:2,
+      rh:"A4:q C5:e E5:q A5:e G5:q E5 C5:e E5:q D5:e C5:q A4 "+
+         "A4:q C5:e E5:q A5:e G5:q E5 C5:e B4:q A4:h",
+      lh:"A2+E3+A3:h. C3+G3+C4:h. D3+A3+D4:h. F2+C3+F3:h. "+
+         "A2+E3+A3:h. C3+G3+C4:h. E3+B3+E4:h. A2+E3+A3:h." },
+    { id:"amazing-grace", title:"Amazing Grace", year:1779, bpm:72, level:1,
+      rh:"G4:q C5:h. E5:e C5:q E5:h D5:q C5:h. A4:q G4:h. "+
+         "G4:q C5:h. E5:e C5:q E5:h D5:q G5:h.",
+      lh:"C3+E3+G3:h. C3+E3+G3:h. C3+E3+G3:h. F2+A2+C3:h. "+
+         "C3+E3+G3:h. A2+E3+A3:h. G2+D3+G3:h. C3+E3+G3:h." },
+    { id:"greensleeves", title:"Greensleeves", year:1580, bpm:96, level:2,
+      rh:"A4:q C5:h. D5:e E5:q. F5:e E5:q D5:h B4:q G4:h. "+
+         "A4:e B4:q. C5:e B4:q A4:h F#4:q A4:h.",
+      lh:"A2+E3+A3:h. C3+G3+C4:h. G2+D3+G3:h. A2+E3+A3:h. "+
+         "G2+D3+G3:h. D3+A3+D4:h. A2+E3+A3:h. A2+E3+A3:h." },
+    { id:"scarborough", title:"Scarborough Fair", year:1670, bpm:92, level:2,
+      rh:"A4:h. A4:q E5:h E5:q E5:h B4:q C5:q B4 A4 G4:h. A4:h. "+
+         "A4:h. A4:q E5:h E5:q E5:h B4:q C5:q B4 A4 G4:h. A4:h.",
+      lh:"A2+E3+A3:h. A2+E3+A3:h. G2+D3+G3:h. A2+E3+A3:h. "+
+         "C3+G3+C4:h. G2+D3+G3:h. A2+E3+A3:h. A2+E3+A3:h." },
+    { id:"st-james", title:"St. James Infirmary", year:1920, bpm:72, level:2,
+      rh:"A4:e C5:q E5:e A5:q G5:e E5 C5:q E5:e D5:q C5:e A4:h",
+      lh:"A2+E3+A3:w D3+A3+D4:h A2+E3+A3:h E3+B3+E4:h A2+E3+A3:h" },
+    { id:"twelve-bar", title:"Twelve-Bar Blues in C", year:1900, bpm:84, level:1,
+      rh:"C4:e E4 G4 A4 Bb4 A4 G4 E4 C4 E4 G4 A4 Bb4 A4 G4 E4 "+
+         "F4 A4 C5 D5 Eb5 D5 C5 A4 C4 E4 G4 A4 Bb4 A4 G4 E4 "+
+         "G4 B4 D5 E5 F5 E5 D5 B4 F4 A4 C5 D5 C4 E4 G4 E4",
+      lh:"C3+Bb3:w C3+Bb3:w F2+Eb3:w C3+Bb3:w G2+F3:w C3+Bb3:w" } ]} ]} ];
+
+/* Rock, pop, rap and metal are deliberately absent. Their hits are licensed
+   compositions: a mechanical and print licence from each publisher is what
+   lets an app distribute an arrangement, and that is exactly what Synthesia
+   and Rocksmith pay for. Add entries here once licences are in hand — the
+   shape is the same, so nothing else has to change. */
+const LIBRARY_LICENSED = [];
+
+
+const LIBRARY_COUNT = LIBRARY.reduce((n,g) =>
+  n + g.artists.reduce((m,a) => m + a.songs.length, 0), 0);
+
+const LEVEL_WORD = ["", "Beginner", "Easy", "Intermediate", "Advanced", "Hard"];
+
+function libFindGenre(id){ return LIBRARY.find(g => g.genre === id) || null; }
+function libFindArtist(g, name){ return g ? g.artists.find(a => a.name === name) || null : null; }
+
+function screenLibraryGate(){
+  return '<div class="exhead">'+
+      '<button class="iconbtn" data-go="home" aria-label="Back">'+svg(IC.back,15)+'</button>'+
+      '<div class="h2">Song library</div><div style="width:34px"></div></div>'+
+    '<div class="stack" style="justify-content:center;flex:1">'+
+      '<div class="ticon gold" style="width:62px;height:62px;border-radius:18px;margin:0 auto">\u{1F3BC}</div>'+
+      '<div class="center"><div class="h1">Keyvoria Premium</div>'+
+        '<div class="sub" style="margin-top:6px"><b>$5.95 a month</b> opens the library: '+
+        LIBRARY_COUNT+' famous pieces that play as falling notes over the keyboard, each one '+
+        'with its sheet music and a MIDI file you can keep.</div></div>'+
+      premiumFeatureList()+
+      '<button class="btn gold block" data-go="paywall">See Keyvoria Premium \u2014 $5.95/month</button>'+
+      '<button class="btn ghost block" data-go="home">Not now</button>'+
+    '</div>';
+}
+
+function screenLibrary(){
+  return '<div class="exhead">'+
+      '<button class="iconbtn" data-go="home" aria-label="Back">'+svg(IC.back,15)+'</button>'+
+      '<div class="h2">Song library</div><div style="width:34px"></div></div>'+
+    '<div class="stack">'+
+      '<div class="sub">'+LIBRARY_COUNT+' pieces, played as falling notes over the keyboard. '+
+        'Every one comes with its score and a MIDI file.</div>'+
+      LIBRARY.map(g =>
+        '<button class="tile" data-act="libgenre" data-g="'+esc(g.genre)+'">'+
+          '<span class="ticon">'+g.icon+'</span>'+
+          '<span class="grow"><span class="ttitle" style="display:block">'+esc(g.genre)+'</span>'+
+          '<span class="tsub" style="display:block">'+esc(g.era)+' \u00b7 '+
+            g.artists.reduce((m,a) => m + a.songs.length, 0)+' pieces</span></span>'+
+          svg(IC.chev,18)+'</button>').join("")+
+      '<div class="faint center">Rock, pop, rap and metal are not here: their hits are '+
+        'licensed compositions, and an arrangement needs the publisher\u2019s permission. '+
+        'Everything above is public domain.</div>'+
+    '</div>';
+}
+
+function screenLibGenre(){
+  const g = libFindGenre(S.libGenre);
+  if(!g) return screenLibrary();
+  return '<div class="exhead">'+
+      '<button class="iconbtn" data-go="library" aria-label="Back">'+svg(IC.back,15)+'</button>'+
+      '<div class="h2">'+esc(g.genre)+'</div><div style="width:34px"></div></div>'+
+    '<div class="stack">'+
+      g.artists.map(a =>
+        '<button class="tile" data-act="libartist" data-a="'+esc(a.name)+'">'+
+          '<span class="grow"><span class="ttitle" style="display:block">'+esc(a.name)+'</span>'+
+          '<span class="tsub" style="display:block">'+esc(a.life)+' \u00b7 '+
+            a.songs.length+(a.songs.length===1?' piece':' pieces')+'</span></span>'+
+          svg(IC.chev,18)+'</button>').join("")+
+    '</div>';
+}
+
+function screenLibArtist(){
+  const g = libFindGenre(S.libGenre), a = libFindArtist(g, S.libArtist);
+  if(!a) return screenLibrary();
+  return '<div class="exhead">'+
+      '<button class="iconbtn" data-act="libgenre" data-g="'+esc(S.libGenre)+'" aria-label="Back">'+
+        svg(IC.back,15)+'</button>'+
+      '<div class="h2">'+esc(a.name)+'</div><div style="width:34px"></div></div>'+
+    '<div class="stack">'+
+      a.songs.map(song =>
+        '<button class="tile" data-act="playsong" data-s="'+esc(song.id)+'">'+
+          '<span class="grow"><span class="ttitle" style="display:block">'+esc(song.title)+'</span>'+
+          '<span class="tsub" style="display:block">'+song.year+' \u00b7 '+
+            LEVEL_WORD[song.level]+' \u00b7 '+clockMs(songLengthMs(song))+'</span></span>'+
+          svg(IC.chev,18)+'</button>').join("")+
+      '<div class="faint center">Simplified arrangements \u2014 the melody as you know it, with a '+
+        'left hand plain enough to learn from.</div>'+
+    '</div>';
+}
+
+/* A library piece becomes the same thing an uploaded file becomes, so the
+   falling-notes video, the score and the MIDI download all work unchanged. */
+function loadLibrarySong(id){
+  let found = null, artist = null;
+  LIBRARY.forEach(g => g.artists.forEach(a => a.songs.forEach(sg => {
+    if(sg.id === id){ found = sg; artist = a; }
+  })));
+  if(!found) return false;
+  /* Folded into the keyboard the player actually has, the same way an
+     uploaded file is: a bass octave below the lowest key is unplayable. */
+  const notes = fitToKeyboard(songToNotes(found));
+  const songMs = notes.length ? Math.max.apply(null, notes.map(n => n.at + n.dur)) : 0;
+  upload = {
+    /* `title` is the field the video caption and the download names read. */
+    fileName: found.title + ".mid", title: found.title, bytes: 0,
+    notes, raw: notes, bpm: found.bpm, songMs,
+    source: "library", artist: artist.name, year: found.year,
+  };
+  /* The top voice, for the one-note-at-a-time practice mode — the same rule
+     the MIDI parser uses. */
+  const byOnset = new Map();
+  notes.forEach(n => {
+    const k = Math.round(n.at / 60);
+    const cur = byOnset.get(k);
+    if(!cur || n.midi > cur.midi) byOnset.set(k, n);
+  });
+  upload.melody = Array.from(byOnset.values()).sort((a,b) => a.at - b.at);
+  startJob();
+  return true;
 }
 
 /* ===================== Synthesia-style tutorial video =====================
@@ -6719,6 +7111,8 @@ const SCREENS = {
   signin:screenSignIn, awaitauth:screenAwaitAuth, namesetup:screenNameSetup, account:screenAccount, ladder:screenLadder, earmode:screenEarMode, play:screenPlay, summary:screenSummary,
   library:screenLibrary, freeplay:screenFreeplay, profile:screenProfile,
   paywall:screenPaywall, cancel:screenCancel, video:screenVideo,
+  library:screenLibrary, librarygate:screenLibraryGate,
+  libgenre:screenLibGenre, libartist:screenLibArtist,
   checkout:screenCheckout, walletsheet:screenWallet, receipt:screenReceipt,
   awaitpay:screenAwaitPay,
   achievements:screenAchievements, card:screenCard,
@@ -7144,13 +7538,21 @@ document.addEventListener("click", e => {
       break;
     }
     case "learnmusic": go(S.premium ? "upload" : "uploadgate"); break;
+    case "songlibrary": go(S.premium ? "library" : "librarygate"); break;
+    case "libgenre":  S.libGenre = el.dataset.g; go("libgenre"); break;
+    case "libartist": S.libArtist = el.dataset.a; go("libartist"); break;
+    case "playsong":
+      if(!S.premium){ go("librarygate"); break; }
+      if(!loadLibrarySong(el.dataset.s)) toast("Couldn\u2019t load that piece", true);
+      break;
     case "unlockfull": go("paywall"); break;
     case "confirmsong": {
       const ti = document.getElementById("songTitle");
       if(ti && ti.value.trim()) upload.title = ti.value.trim().slice(0,48);
       startJob(); break;
     }
-    case "canceljob": stopJob(); go("upload"); break;
+    case "canceljob":
+      stopJob(); go(upload && upload.source === "library" ? "library" : "upload"); break;
     case "opentutorial":
       tut = { speed:1, mode:"listen", loop:false, pos:0, playing:false, timers:[] };
       go("tutorial"); break;
