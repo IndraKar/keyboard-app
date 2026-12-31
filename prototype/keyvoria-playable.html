@@ -6432,7 +6432,12 @@ function parseVoice(text){
   return out;
 }
 
-/* The complete pieces' notes are fetched rather than built into this page.
+/* "Complete" means the whole work, from a public-domain engraving. The few
+   marked "Keyvoria arrangement" are traditional tunes with no authoritative
+   edition to engrave \u2014 folk music has no urtext \u2014 so they are short
+   arrangements written for this app.
+
+   The complete pieces' notes are fetched rather than built into this page.
    They are about 200KB, and bundling them would charge every visitor for
    them \u2014 including everyone on the free plan, who cannot open the library
    at all. Fetched once, then cached by the browser. */
@@ -6493,152 +6498,153 @@ function songLengthMs(song){
    knows it, with a left hand plain enough to learn from. Dates are the year
    of composition, which is what puts each one in the public domain. */
 const LIBRARY = [
-{ genre:"Classical", era:"1600–1900", icon:"\u{1F3BB}", artists:[
-
-  { name:"Ludwig van Beethoven", life:"1770\u20131827", songs:[
-    { id:"fur-elise", title:"F\u00fcr Elise", year:1810, bpm:72, level:3, full:true,
-      meter:[3,8], ms:130417 },
-    { id:"pathetique-2", title:"Sonata No. 8 \u201cPath\u00e9tique\u201d \u2014 Adagio cantabile", year:1798, bpm:40, level:3, full:true,
-      meter:[2,4], ms:219000 },
-        { id:"ode-to-joy", title:"Ode to Joy", year:1824, bpm:112, level:1,
-      rh:"E4:q E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 E4:q. D4:e D4:h "+
-         "E4:q E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 D4:q. C4:e C4:h",
-      lh:"C3+G3:w G2+D3:w C3+G3:w G2+D3:w C3+G3:w G2+D3:w C3+G3:w C3+G3:w" },
-    { id:"moonlight", title:"Moonlight Sonata \u2014 first movement", year:1801, bpm:54, level:3,
-      rh:"G#3:t C#4 E4 G#3 C#4 E4 G#3 C#4 E4 G#3 C#4 E4 "+
-         "A3 C#4 E4 A3 C#4 E4 A3 D4 F#4 A3 D4 F#4 "+
-         "G#3 B#3 F#4 G#3 C#4 E4 G#3 C#4 D#4 F#3 B#3 D#4",
-      lh:"C#2+C#3:w B1+B2:w A1+A2:w F#1+F#2:h G#1+G#2:h" } ]},
-
-  { name:"Wolfgang Amadeus Mozart", life:"1756\u20131791", songs:[
-    { id:"alla-turca", title:"Rondo alla Turca", year:1783, bpm:60, level:4, full:true,
-      meter:[2,4], ms:255000 },
-    { id:"twinkle", title:"Twinkle, Twinkle, Little Star", year:1785, bpm:100, level:1,
-      rh:"C4:q C4 G4 G4 A4 A4 G4:h F4:q F4 E4 E4 D4 D4 C4:h "+
-         "G4:q G4 F4 F4 E4 E4 D4:h G4:q G4 F4 F4 E4 E4 D4:h",
-      lh:"C3+E3:h F2+C3:h F2+A2:h C3+G3:h F2+A2:h G2+D3:h C3+E3:h "+
-         "C3+E3:h C3+G3:h C3+F3:h G2+D3:h G2+B2:h C3+G3:h C3+F3:h G2+D3:h G2+B2:h" } ]},
-
+{ genre:"Classical", era:"1600\u20131900", icon:"\u{1F3BB}", artists:[
+  { name:"Johann Pachelbel", life:"1653\u20131706", songs:[
+      { id:"canon-d", title:"Canon in D", year:1680, bpm:60, level:2, full:true,
+        meter:[4,4], ms:176000 }
+  ]},
   { name:"Johann Sebastian Bach", life:"1685\u20131750", songs:[
-    { id:"prelude-c", title:"Prelude in C major, BWV 846", year:1722, bpm:60, level:2, full:true,
-      meter:[4,4], ms:140000 },
-    { id:"invention-1", title:"Invention No. 1 in C major", year:1723, bpm:80, level:2, full:true,
-      meter:[4,4], ms:65813 },
-    { id:"minuet-g", title:"Minuet in G major", year:1725, bpm:120, level:2,
-      rh:"D5:q G4:e A4 B4 C5 D5:q G4 G4 E5:q C5:e D5 E5 F#5 G5:q G4 G4 "+
-         "C5:q D5:e C5 B4 A4 B4:q C5:e B4 A4 G4 F#4:q G4:e A4 B4 G4 A4:h.",
-      lh:"G2+B2+D3:h. G2+B2+D3:h. C3+E3+G3:h. G2+B2+D3:h. "+
-         "C3+E3+G3:h. D3+F#3+A3:h. D3+F#3+A3:h. G2+B2+D3:h." } ]},
-
-  { name:"Fr\u00e9d\u00e9ric Chopin", life:"1810\u20131849", songs:[
-    { id:"prelude-7", title:"Prelude in A major, Op. 28 No. 7", year:1839, bpm:120, level:2, full:true,
-      meter:[3,4], ms:24000 },
-    { id:"prelude-4", title:"Prelude in E minor, Op. 28 No. 4", year:1839, bpm:72, level:2, full:true,
-      meter:[2,2], ms:84166 },
-    { id:"prelude-20", title:"Prelude in C minor, Op. 28 No. 20", year:1839, bpm:50, level:2, full:true,
-      meter:[4,4], ms:62400 },
-    { id:"nocturne-9-2", title:"Nocturne in E-flat, Op. 9 No. 2", year:1832, bpm:66, level:4, full:true,
-      meter:[12,8], ms:202272 },
-    { id:"canon-d", title:"Canon in D", year:1680, bpm:60, level:2, full:true,
-      meter:[4,4], ms:176000 },
-        { id:"gymnopedie", title:"Gymnop\u00e9die No. 1", year:1888, bpm:60, level:2, full:true,
-          meter:[3,4], ms:141000 },
-        { id:"gymnopedie-2", title:"Gymnop\u00e9die No. 2", year:1888, bpm:60, level:2, full:true,
-          meter:[3,4], ms:195000 },
-        { id:"gymnopedie-3", title:"Gymnop\u00e9die No. 3", year:1888, bpm:60, level:2, full:true,
-          meter:[3,4], ms:180000 },
-    { id:"mountain-king", title:"In the Hall of the Mountain King", year:1875, bpm:100, level:3,
-      rh:"B3:e C#4 D4 E4 F#4 D4 F#4:q E4:e D4 B3 D4 C#4 B3 C#4:q "+
-         "B3:e C#4 D4 E4 F#4 D4 F#4:q A4:e F#4 D4 F#4 E4:h",
-      lh:"B1+B2:h B1+B2:h E2+E3:h B1+B2:h B1+B2:h B1+B2:h E2+E3:h B1+B2:h" } ]},
-
-  { name:"Pyotr Ilyich Tchaikovsky", life:"1840\u20131893", songs:[
-    { id:"troldhaugen", title:"Wedding Day at Troldhaugen", year:1896, bpm:120, level:5, full:true,
-      meter:[4,4], ms:338500, meterVaries:true },
-    { id:"swan-lake", title:"Swan Lake \u2014 main theme", year:1876, bpm:92, level:3,
-      rh:"B4:q E5:h. r:q G5:e F#5 E5:q B4 E5:h. r:q G5:e F#5 "+
-         "E5:q A4 C5 E5 D5:h. r:h",
-      lh:"E2+B2+E3:w E2+B2+E3:w E2+B2+E3:w A2+E3+A3:w D3+F#3:h E2+B2:h" },
-    { id:"sugar-plum", title:"Dance of the Sugar Plum Fairy", year:1892, bpm:100, level:4,
-      rh:"E5:e B4 G#4 B4 E5 B4 G#4 B4 E5:s F5 E5 D#5 E5:e B4 G#4 B4 "+
-         "D5:e B4 F#4 B4 D5 B4 F#4 B4 C#5:e A4 E4 A4 C#5 A4 E4 A4",
-      lh:"E2+E3:w E2+E3:w B1+B2:w A1+A2:w" } ]},
-
-  { name:"Georges Bizet", life:"1838\u20131875", songs:[
-    { id:"seasons-january", title:"The Seasons: January \u2014 At the Fireside", year:1876, bpm:72, level:3, full:true,
-      meter:[3,4], ms:257500 },
-    { id:"habanera", title:"Habanera, from Carmen", year:1875, bpm:96, level:3,
-      rh:"D5:q C#5:e C5 B4 Bb4 A4:q. Bb4:e A4 G#4 A4:q. Bb4:e "+
-         "A4:q G#4:e A4 Bb4 A4 G#4:q. A4:e D5:h",
-      lh:"D2+A2+D3:h D2+A2+D3:h A1+E2+A2:h A1+E2+A2:h "+
-         "D2+A2+D3:h D2+A2+D3:h A1+E2+A2:h D2+A2+D3:h" } ]},
-
+      { id:"minuet-g", title:"Minuet in G major, BWV Anh. 114", year:1725, bpm:140, level:1, full:true,
+        meter:[3,4], ms:41143 },
+      { id:"polonaise-f", title:"Polonaise in F major, BWV Anh. 117a", year:1725, bpm:60, level:2, full:true,
+        meter:[3,4], ms:48000 },
+      { id:"prelude-c", title:"Prelude in C major, BWV 846", year:1722, bpm:60, level:2, full:true,
+        meter:[4,4], ms:140000 },
+      { id:"invention-1", title:"Invention No. 1 in C major", year:1723, bpm:80, level:2, full:true,
+        meter:[4,4], ms:65813 }
+  ]},
+  { name:"Wolfgang Amadeus Mozart", life:"1756\u20131791", songs:[
+      { id:"kv331-tema", title:"Sonata K. 331 \u2014 Andante grazioso", year:1783, bpm:56, level:3, full:true,
+        meter:[6,8], ms:115178, meterVaries:true },
+      { id:"kv331-menuetto", title:"Sonata K. 331 \u2014 Menuetto", year:1783, bpm:134, level:4, full:true,
+        meter:[3,4], ms:332716, meterVaries:true },
+      { id:"alla-turca", title:"Rondo alla Turca", year:1783, bpm:60, level:4, full:true,
+        meter:[2,4], ms:255000 }
+  ]},
+  { name:"Ludwig van Beethoven", life:"1770\u20131827", songs:[
+      { id:"fur-elise", title:"F\xfcr Elise", year:1810, bpm:72, level:3, full:true,
+        meter:[3,8], ms:130000 },
+      { id:"pathetique-2", title:"Sonata No. 8 \u201cPath\xe9tique\u201d \u2014 Adagio cantabile", year:1798, bpm:40, level:3, full:true,
+        meter:[2,4], ms:219000 },
+      { id:"moonlight", title:"Moonlight Sonata \u2014 first movement", year:1801, bpm:60, level:3, full:true,
+        meter:[2,2], ms:276000 },
+      { id:"symphony-5", title:"Symphony No. 5 \u2014 first movement", year:1808, bpm:216, level:5, full:true,
+        meter:[2,4], ms:280416, meterVaries:true }
+  ]},
+  { name:"Fr\xe9d\xe9ric Chopin", life:"1810\u20131849", songs:[
+      { id:"prelude-7", title:"Prelude in A major, Op. 28 No. 7", year:1839, bpm:120, level:2, full:true,
+        meter:[3,4], ms:24000 },
+      { id:"prelude-4", title:"Prelude in E minor, Op. 28 No. 4", year:1839, bpm:72, level:2, full:true,
+        meter:[2,2], ms:84166 },
+      { id:"prelude-20", title:"Prelude in C minor, Op. 28 No. 20", year:1839, bpm:50, level:2, full:true,
+        meter:[4,4], ms:62400 },
+      { id:"nocturne-9-2", title:"Nocturne in E-flat, Op. 9 No. 2", year:1832, bpm:66, level:4, full:true,
+        meter:[12,8], ms:202272 }
+  ]},
   { name:"Johannes Brahms", life:"1833\u20131897", songs:[
-    { id:"hungarian-5", title:"Hungarian Dance No. 5", year:1869, bpm:120, level:4,
-      rh:"F#5:q. A5:e G#5:q F#5:e E5 F#5:q. A5:e G#5:q F#5:e E5 "+
-         "D5:e C#5 D5 E5 F#5:q E5 D5:h",
-      lh:"F#2+C#3:h B2+F#3:h F#2+C#3:h C#3+G#3:h "+
-         "F#2+C#3:h B2+F#3:h C#3+G#3:h F#2+C#3:h" } ]} ]},
-
-{ genre:"Ragtime & Early Jazz", era:"1890–1920", icon:"\u{1F3B7}", artists:[
-
+      { id:"brahms-waltz", title:"Waltz in A-flat, Op. 39 No. 15", year:1865, bpm:116, level:2, full:true,
+        meter:[3,4], ms:67758 },
+      { id:"intermezzo", title:"Intermezzo in A major, Op. 118 No. 2", year:1893, bpm:80, level:4, full:true,
+        meter:[3,4], ms:279000, meterVaries:true }
+  ]},
+  { name:"Georges Bizet", life:"1838\u20131875", songs:[
+      { id:"entracte", title:"Carmen \u2014 Entr\u2019acte", year:1875, bpm:60, level:3, full:true,
+        meter:[2,4], ms:178500, meterVaries:true },
+      { id:"carmen-prelude", title:"Carmen \u2014 Prelude", year:1875, bpm:116, level:4, full:true,
+        meter:[2,4], ms:164809, meterVaries:true }
+  ]},
+  { name:"Pyotr Ilyich Tchaikovsky", life:"1840\u20131893", songs:[
+      { id:"seasons-january", title:"The Seasons: January \u2014 At the Fireside", year:1876, bpm:72, level:3, full:true,
+        meter:[3,4], ms:257500 },
+      { id:"seasons-february", title:"The Seasons: February \u2014 Carnival", year:1876, bpm:72, level:4, full:true,
+        meter:[2,4], ms:281250 },
+      { id:"seasons-august", title:"The Seasons: August \u2014 Harvest", year:1876, bpm:108, level:5, full:true,
+        meter:[6,8], ms:330556, meterVaries:true },
+      { id:"doumka", title:"Dumka, Op. 59", year:1886, bpm:60, level:5, full:true,
+        meter:[4,4], ms:579945, meterVaries:true }
+  ]},
+  { name:"Edvard Grieg", life:"1843\u20131907", songs:[
+      { id:"ases-tod", title:"\xc5se\u2019s Death, from Peer Gynt", year:1875, bpm:50, level:2, full:true,
+        meter:[4,4], ms:216000 },
+      { id:"ich-liebe-dich", title:"Ich liebe dich", year:1865, bpm:90, level:2, full:true,
+        meter:[3,4], ms:44000 },
+      { id:"troldhaugen", title:"Wedding Day at Troldhaugen", year:1896, bpm:120, level:5, full:true,
+        meter:[4,4], ms:338500, meterVaries:true }
+  ]},
+  { name:"Erik Satie", life:"1866\u20131925", songs:[
+      { id:"gymnopedie", title:"Gymnop\xe9die No. 1", year:1888, bpm:60, level:2, full:true,
+        meter:[3,4], ms:141000 },
+      { id:"gymnopedie-2", title:"Gymnop\xe9die No. 2", year:1888, bpm:60, level:2, full:true,
+        meter:[3,4], ms:195000 },
+      { id:"gymnopedie-3", title:"Gymnop\xe9die No. 3", year:1888, bpm:60, level:2, full:true,
+        meter:[3,4], ms:180000 }
+  ]}
+]},
+{ genre:"Ragtime & Early Jazz", era:"1890\u20131920", icon:"\u{1F3B7}", artists:[
   { name:"Scott Joplin", life:"1868\u20131917", songs:[
-    { id:"brahms-waltz", title:"Waltz in A-flat, Op. 39 No. 15", year:1865, bpm:116, level:2, full:true,
-      meter:[3,4], ms:67758 },
-    { id:"entertainer", title:"The Entertainer", year:1902, bpm:60, level:4, full:true,
-      meter:[2,4], ms:303500 },
-        { id:"maple-leaf", title:"Maple Leaf Rag", year:1899, bpm:104, level:5, full:true,
-          meter:[2,4], ms:166153 },
-        { id:"solace", title:"Solace \u2014 A Mexican Serenade", year:1909, bpm:72, level:4, full:true,
-          meter:[2,4], ms:246250 },
-        { id:"easy-winners", title:"The Easy Winners", year:1901, bpm:60, level:4, full:true,
-          meter:[2,4], ms:187500 },
-    { id:"st-louis-blues", title:"St. Louis Blues", year:1914, bpm:88, level:3,
-      rh:"G4:e Bb4 C5 Eb5:q D5:e C5 G4:h "+
-         "G4:e Bb4 C5 Eb5:q D5:e C5 G4:h "+
-         "C5:e Eb5 F5 G5:q F5:e Eb5 C5:h",
-      lh:"C3+Eb3+G3:w C3+Eb3+G3:w F2+Ab2+C3:w F2+Ab2+C3:w "+
-         "C3+Eb3+G3:w G2+B2+D3:w" } ]},
-
+      { id:"original-rags", title:"Original Rags", year:1899, bpm:60, level:4, full:true,
+        meter:[2,4], ms:217500, meterVaries:true },
+      { id:"maple-leaf", title:"Maple Leaf Rag", year:1899, bpm:104, level:5, full:true,
+        meter:[2,4], ms:166153 },
+      { id:"peacherine", title:"Peacherine Rag", year:1901, bpm:80, level:4, full:true,
+        meter:[2,4], ms:133125 },
+      { id:"sunflower", title:"Sun Flower Slow Drag", year:1901, bpm:72, level:4, full:true,
+        meter:[2,4], ms:252917, meterVaries:true },
+      { id:"easy-winners", title:"The Easy Winners", year:1901, bpm:60, level:4, full:true,
+        meter:[2,4], ms:187500 },
+      { id:"entertainer", title:"The Entertainer", year:1902, bpm:60, level:4, full:true,
+        meter:[2,4], ms:304000 },
+      { id:"elite", title:"Elite Syncopations", year:1902, bpm:60, level:4, full:true,
+        meter:[2,4], ms:295500 },
+      { id:"bethena", title:"Bethena \u2014 A Concert Waltz", year:1905, bpm:150, level:4, full:true,
+        meter:[3,4], ms:262800, meterVaries:true },
+      { id:"solace", title:"Solace \u2014 A Mexican Serenade", year:1909, bpm:72, level:4, full:true,
+        meter:[2,4], ms:246250 },
+      { id:"magnetic", title:"Magnetic Rag", year:1914, bpm:60, level:5, full:true,
+        meter:[4,4], ms:760000 }
+  ]},
   { name:"Traditional (New Orleans)", life:"c. 1890s", songs:[
-    { id:"saints", title:"When the Saints Go Marching In", year:1896, bpm:120, level:1,
+      { id:"saints", title:"When the Saints Go Marching In", year:1896, bpm:120, level:1,
       rh:"C4:q E4 F4 G4:h. r:q C4:q E4 F4 G4:h. r:q "+
          "C4:q E4 F4 G4:q E4 C4 E4 D4:h. r:q "+
          "E4:q E4 D4 C4:q C4 E4 G4:q G4 F4 E4:q F4 G4 E4 C4 D4 C4:h.",
       lh:"C3+E3+G3:w C3+E3+G3:w C3+E3+G3:w C3+E3+G3:w "+
-         "C3+E3+G3:w G2+B2+D3:w C3+E3+G3:w F2+A2+C3:w C3+E3+G3:w G2+B2+D3:w C3+E3+G3:w" } ]} ]},
-
+         "C3+E3+G3:w G2+B2+D3:w C3+E3+G3:w F2+A2+C3:w C3+E3+G3:w G2+B2+D3:w C3+E3+G3:w" }
+  ]}
+]},
 { genre:"Blues & Folk", era:"traditional", icon:"\u{1F3B8}", artists:[
-
   { name:"Traditional", life:"public domain", songs:[
-    { id:"house-rising-sun", title:"The House of the Rising Sun", year:1900, bpm:76, level:2,
+      { id:"house-rising-sun", title:"The House of the Rising Sun", year:1900, bpm:76, level:2,
       rh:"A4:q C5:e E5:q A5:e G5:q E5 C5:e E5:q D5:e C5:q A4 "+
          "A4:q C5:e E5:q A5:e G5:q E5 C5:e B4:q A4:h",
       lh:"A2+E3+A3:h. C3+G3+C4:h. D3+A3+D4:h. F2+C3+F3:h. "+
          "A2+E3+A3:h. C3+G3+C4:h. E3+B3+E4:h. A2+E3+A3:h." },
-    { id:"amazing-grace", title:"Amazing Grace", year:1779, bpm:72, level:1,
+      { id:"amazing-grace", title:"Amazing Grace", year:1779, bpm:72, level:1,
       rh:"G4:q C5:h. E5:e C5:q E5:h D5:q C5:h. A4:q G4:h. "+
          "G4:q C5:h. E5:e C5:q E5:h D5:q G5:h.",
       lh:"C3+E3+G3:h. C3+E3+G3:h. C3+E3+G3:h. F2+A2+C3:h. "+
          "C3+E3+G3:h. A2+E3+A3:h. G2+D3+G3:h. C3+E3+G3:h." },
-    { id:"greensleeves", title:"Greensleeves", year:1580, bpm:96, level:2,
+      { id:"greensleeves", title:"Greensleeves", year:1580, bpm:96, level:2,
       rh:"A4:q C5:h. D5:e E5:q. F5:e E5:q D5:h B4:q G4:h. "+
          "A4:e B4:q. C5:e B4:q A4:h F#4:q A4:h.",
       lh:"A2+E3+A3:h. C3+G3+C4:h. G2+D3+G3:h. A2+E3+A3:h. "+
          "G2+D3+G3:h. D3+A3+D4:h. A2+E3+A3:h. A2+E3+A3:h." },
-    { id:"scarborough", title:"Scarborough Fair", year:1670, bpm:92, level:2,
+      { id:"scarborough", title:"Scarborough Fair", year:1670, bpm:92, level:2,
       rh:"A4:h. A4:q E5:h E5:q E5:h B4:q C5:q B4 A4 G4:h. A4:h. "+
          "A4:h. A4:q E5:h E5:q E5:h B4:q C5:q B4 A4 G4:h. A4:h.",
       lh:"A2+E3+A3:h. A2+E3+A3:h. G2+D3+G3:h. A2+E3+A3:h. "+
          "C3+G3+C4:h. G2+D3+G3:h. A2+E3+A3:h. A2+E3+A3:h." },
-    { id:"st-james", title:"St. James Infirmary", year:1920, bpm:72, level:2,
+      { id:"st-james", title:"St. James Infirmary", year:1920, bpm:72, level:2,
       rh:"A4:e C5:q E5:e A5:q G5:e E5 C5:q E5:e D5:q C5:e A4:h",
       lh:"A2+E3+A3:w D3+A3+D4:h A2+E3+A3:h E3+B3+E4:h A2+E3+A3:h" },
-    { id:"twelve-bar", title:"Twelve-Bar Blues in C", year:1900, bpm:84, level:1,
+      { id:"twelve-bar", title:"Twelve-Bar Blues in C", year:1900, bpm:84, level:1,
       rh:"C4:e E4 G4 A4 Bb4 A4 G4 E4 C4 E4 G4 A4 Bb4 A4 G4 E4 "+
          "F4 A4 C5 D5 Eb5 D5 C5 A4 C4 E4 G4 A4 Bb4 A4 G4 E4 "+
          "G4 B4 D5 E5 F5 E5 D5 B4 F4 A4 C5 D5 C4 E4 G4 E4",
-      lh:"C3+Bb3:w C3+Bb3:w F2+Eb3:w C3+Bb3:w G2+F3:w C3+Bb3:w" } ]} ]} ];
+      lh:"C3+Bb3:w C3+Bb3:w F2+Eb3:w C3+Bb3:w G2+F3:w C3+Bb3:w" }
+  ]}
+]}
+];
 
 /* Rock, pop, rap and metal are deliberately absent. Their hits are licensed
    compositions: a mechanical and print licence from each publisher is what
@@ -6721,7 +6727,7 @@ function screenLibArtist(){
           '<span class="grow"><span class="ttitle" style="display:block">'+esc(song.title)+'</span>'+
           '<span class="tsub" style="display:block">'+song.year+' \u00b7 '+
             LEVEL_WORD[song.level]+' \u00b7 '+clockMs(songLengthMs(song))+
-            (song.full ? ' \u00b7 complete' : ' \u00b7 excerpt')+'</span></span>'+
+            (song.full ? ' \u00b7 complete' : ' \u00b7 Keyvoria arrangement')+'</span></span>'+
           svg(IC.chev,18)+'</button>').join("")+
       '<div class="faint center">Simplified arrangements \u2014 the melody as you know it, with a '+
         'left hand plain enough to learn from.</div>'+
