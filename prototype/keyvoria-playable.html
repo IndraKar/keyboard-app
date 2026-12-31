@@ -6539,11 +6539,11 @@ const LIBRARY = [
   ]},
   { name:"Ludwig van Beethoven", life:"1770\u20131827", songs:[
       { id:"fur-elise", title:"F\xfcr Elise", year:1810, bpm:72, level:3, full:true,
-        meter:[3,8], ms:130000 },
+        meter:[3,8], ms:130417 },
       { id:"pathetique-2", title:"Sonata No. 8 \u201cPath\xe9tique\u201d \u2014 Adagio cantabile", year:1798, bpm:40, level:3, full:true,
         meter:[2,4], ms:219000 },
-      { id:"moonlight", title:"Moonlight Sonata \u2014 first movement", year:1801, bpm:60, level:3, full:true,
-        meter:[2,2], ms:276000 },
+      { id:"moonlight", title:"Moonlight Sonata \u2014 first movement", year:1801, bpm:54, level:3, full:true,
+        meter:[2,2], ms:306666 },
       { id:"symphony-5", title:"Symphony No. 5 \u2014 first movement", year:1808, bpm:216, level:5, full:true,
         meter:[2,4], ms:280416, meterVaries:true }
   ]},
@@ -6564,8 +6564,8 @@ const LIBRARY = [
         meter:[3,4], ms:279000, meterVaries:true }
   ]},
   { name:"Georges Bizet", life:"1838\u20131875", songs:[
-      { id:"entracte", title:"Carmen \u2014 Entr\u2019acte", year:1875, bpm:60, level:3, full:true,
-        meter:[2,4], ms:178500, meterVaries:true },
+      { id:"entracte", title:"Carmen \u2014 Entr\u2019acte", year:1875, bpm:100, level:3, full:true,
+        meter:[2,4], ms:107100, meterVaries:true },
       { id:"carmen-prelude", title:"Carmen \u2014 Prelude", year:1875, bpm:116, level:4, full:true,
         meter:[2,4], ms:164809, meterVaries:true }
   ]},
@@ -6598,26 +6598,26 @@ const LIBRARY = [
 ]},
 { genre:"Ragtime & Early Jazz", era:"1890\u20131920", icon:"\u{1F3B7}", artists:[
   { name:"Scott Joplin", life:"1868\u20131917", songs:[
-      { id:"original-rags", title:"Original Rags", year:1899, bpm:60, level:4, full:true,
-        meter:[2,4], ms:217500, meterVaries:true },
+      { id:"original-rags", title:"Original Rags", year:1899, bpm:72, level:4, full:true,
+        meter:[2,4], ms:181250, meterVaries:true },
       { id:"maple-leaf", title:"Maple Leaf Rag", year:1899, bpm:104, level:5, full:true,
         meter:[2,4], ms:166153 },
       { id:"peacherine", title:"Peacherine Rag", year:1901, bpm:80, level:4, full:true,
         meter:[2,4], ms:133125 },
       { id:"sunflower", title:"Sun Flower Slow Drag", year:1901, bpm:72, level:4, full:true,
         meter:[2,4], ms:252917, meterVaries:true },
-      { id:"easy-winners", title:"The Easy Winners", year:1901, bpm:60, level:4, full:true,
-        meter:[2,4], ms:187500 },
-      { id:"entertainer", title:"The Entertainer", year:1902, bpm:60, level:4, full:true,
-        meter:[2,4], ms:304000 },
-      { id:"elite", title:"Elite Syncopations", year:1902, bpm:60, level:4, full:true,
-        meter:[2,4], ms:295500 },
+      { id:"easy-winners", title:"The Easy Winners", year:1901, bpm:72, level:4, full:true,
+        meter:[2,4], ms:156250 },
+      { id:"entertainer", title:"The Entertainer", year:1902, bpm:72, level:4, full:true,
+        meter:[2,4], ms:252917 },
+      { id:"elite", title:"Elite Syncopations", year:1902, bpm:72, level:4, full:true,
+        meter:[2,4], ms:246250 },
       { id:"bethena", title:"Bethena \u2014 A Concert Waltz", year:1905, bpm:150, level:4, full:true,
         meter:[3,4], ms:262800, meterVaries:true },
       { id:"solace", title:"Solace \u2014 A Mexican Serenade", year:1909, bpm:72, level:4, full:true,
         meter:[2,4], ms:246250 },
-      { id:"magnetic", title:"Magnetic Rag", year:1914, bpm:60, level:5, full:true,
-        meter:[4,4], ms:760000 }
+      { id:"magnetic", title:"Magnetic Rag", year:1914, bpm:144, level:5, full:true,
+        meter:[4,4], ms:316667 }
   ]},
   { name:"Traditional (New Orleans)", life:"c. 1890s", songs:[
       { id:"saints", title:"When the Saints Go Marching In", year:1896, bpm:120, level:1, meter:[4,4],
@@ -7062,17 +7062,9 @@ function videoStart(notes, settleMs){
   return { t0: performance.now() + delay, startedAudio };
 }
 
-/* Put the speakers back, whichever way the recording ended. */
-function unmuteSpeakers(wasMuted){
-  if(!wasMuted) return;
-  const c = audio();
-  try { if(c && analyser) analyser.connect(c.destination); } catch(e){}
-}
-
 function stopVideoJob(){
   if(!vidJob) return;
   vidJob.cancelled = true;
-  unmuteSpeakers(vidJob.muted);
   if(vidJob.raf) cancelAnimationFrame(vidJob.raf);
   try { if(vidJob.recorder && vidJob.recorder.state !== "inactive") vidJob.recorder.stop(); } catch(e){}
   try { if(vidJob.tap) vidJob.tap.disconnect(); } catch(e){}
@@ -7091,24 +7083,72 @@ function playVideoPreview(){
      into a canvas no longer in the page: the watcher heard the song over a
      black rectangle. Switch the screen first, then take the canvas that is
      actually on it. */
-  vidJob = { cancelled: false, preview: true, raf: 0 };
+  /* Watching is not recording: here the clock is ours, so it can be stopped
+     and stretched. `pos` is where the picture is, in milliseconds from the
+     first struck note, so it starts at minus the run-up. */
+  vidJob = { cancelled: false, preview: true, raf: 0, model,
+             rate: 1, paused: false, pos: -VID.LEAD, last: 0, next: 0 };
   render();
-  const canvas = document.getElementById("synthCanvas");
-  if(!canvas){ vidJob = null; render(); return; }
-  const g = canvas.getContext("2d");
-  const { t0, startedAudio } = videoStart(model.notes, 120);
+  /* Re-fetched every frame on purpose. Pausing or changing speed re-renders
+     the screen, which puts a new canvas in the page; a context taken once
+     would go on painting an element nobody can see. */
+  let liveEl = null, liveCtx = null;
+  const g2d = () => {
+    const el = document.getElementById("synthCanvas");
+    if(!el) return null;
+    if(el !== liveEl){ liveEl = el; liveCtx = el.getContext("2d"); }
+    return liveCtx;
+  };
+  if(!g2d()){ vidJob = null; render(); return; }
+  vidJob.last = performance.now();
+  if(!audio()) toast("No audio on this device — the picture still plays", true);
 
   const frame = () => {
-    if(!vidJob || vidJob.cancelled) return;
-    const t = performance.now() - t0;
-    drawSynthFrame(g, t, model);
-    if(t > model.songMs + VID.TAIL){ stopVideoJob(); render(); return; }
-    vidJob.raf = requestAnimationFrame(frame);
+    const j = vidJob;
+    if(!j || j.cancelled) return;
+    const now = performance.now();
+    if(!j.paused) j.pos += (now - j.last) * j.rate;
+    j.last = now;
+    pumpPreviewAudio();
+    const g = g2d();
+    if(g) drawSynthFrame(g, j.pos, model);
+    const lab = document.getElementById("prevpos");
+    if(lab) lab.textContent = clockMs(Math.max(0, j.pos)) + " / " + clockMs(model.songMs);
+    if(j.pos > model.songMs + VID.TAIL){ stopVideoJob(); render(); return; }
+    j.raf = requestAnimationFrame(frame);
   };
-  /* The first LEAD milliseconds are the run-up: notes are already falling
-     before the first one sounds, which is how a player knows what is coming. */
   vidJob.raf = requestAnimationFrame(frame);
-  if(!startedAudio) toast("No audio on this device — the picture still plays", true);
+}
+
+const VID_RATES = [0.25, 0.5, 0.75, 1, 1.5, 2];
+const PREVIEW_LOOKAHEAD = 250;   /* ms of real time to stay ahead by */
+
+/* Feed the next few notes to the audio clock, rather than booking the whole
+   piece in advance. Booking it all would make pausing useless: the sound
+   would carry on from a schedule the picture no longer agrees with. */
+function pumpPreviewAudio(){
+  const j = vidJob;
+  if(!j || !j.preview || j.paused) return;
+  const c = audio(); if(!c) return;
+  const notes = j.model.notes;
+  const horizon = j.pos + PREVIEW_LOOKAHEAD * j.rate;
+  while(j.next < notes.length && notes[j.next].at <= horizon){
+    const n = notes[j.next++];
+    const when = c.currentTime + Math.max(0, (n.at - j.pos) / j.rate) / 1000;
+    try { scheduleNote(n.midi, when, (n.dur / j.rate) / 1000); } catch(e){}
+  }
+}
+
+/* After a pause or a speed change, anything already booked is wrong. Drop it
+   and pick the notes up again from where the picture actually is. */
+function previewResync(){
+  const j = vidJob;
+  if(!j || !j.preview) return;
+  try { allOff(); } catch(e){}
+  const notes = j.model.notes;
+  let i = 0;
+  while(i < notes.length && notes[i].at < j.pos) i++;
+  j.next = i;
 }
 
 async function exportTutorialVideo(){
@@ -7142,14 +7182,10 @@ async function exportTutorialVideo(){
     } catch(e){ tap = null; }
   }
 
-  /* Record without playing out loud. The tap branches off master, upstream of
-     the analyser, so unhooking the analyser from the speakers silences the
-     room while the recording still receives every note. Saving a file should
-     not perform the song at you for as long as the song lasts. */
-  let muted = false;
-  if(tap && c && analyser){
-    try { analyser.disconnect(c.destination); muted = true; } catch(e){}
-  }
+  /* The song plays aloud while it records. It was silenced here once, and
+     that reads as the app having lost its sound: a recording takes as long
+     as the piece, so the room goes quiet for minutes with nothing to say
+     why. Hearing it is also the only check that the file will have audio. */
 
   let recorder;
   try { recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4_000_000 }); }
@@ -7162,7 +7198,7 @@ async function exportTutorialVideo(){
   const { t0, startedAudio } = videoStart(model.notes, 180);
   const totalMs = model.songMs + VID.LEAD + VID.TAIL;
 
-  Object.assign(vidJob, { recorder, stream, tap, muted });
+  Object.assign(vidJob, { recorder, stream, tap });
   recorder.start(1000);
 
   const frame = () => {
@@ -7187,7 +7223,6 @@ async function exportTutorialVideo(){
   await finished;
   const cancelled = !vidJob || vidJob.cancelled;
   try { if(tap) tap.disconnect(); } catch(e){}
-  unmuteSpeakers(muted);
   try { allOff(); } catch(e){}
   vidJob = null;
 
@@ -7238,6 +7273,26 @@ function screenVideo(){
             '<div class="kv"><span class="kvk">Range</span><span class="kvv">'+midiName(an.lowest)+' – '+midiName(an.highest)+'</span></div>'+
           '</div>'+
           '<button class="btn block" data-act="previewvideo">'+(previewing?"Stop":"Watch it here")+'</button>'+
+
+          (previewing
+            ? '<div class="card" style="margin-top:10px">'+
+                '<div class="row" style="align-items:center">'+
+                  '<button class="btn sm ghost" data-act="previewpause">'+
+                    (vidJob.paused ? "Resume" : "Pause")+'</button>'+
+                  '<span class="kvv tnum" id="prevpos">'+clockMs(0)+' / '+clockMs(an.songMs)+'</span>'+
+                '</div>'+
+                '<div class="faint" style="margin:9px 0 6px">Speed</div>'+
+                '<div class="seg">'+
+                  VID_RATES.map(function(r){
+                    return '<button class="seg-opt'+(vidJob.rate === r ? " active" : "")+
+                           '" data-act="previewrate" data-rate="'+r+'">'+
+                           (r === 1 ? "1\u00d7" : String(r).replace(/^0\./, ".")+"\u00d7")+'</button>';
+                  }).join("")+
+                '</div>'+
+                '<div class="faint" style="margin-top:8px">Slowing down is for learning the notes. '+
+                  'The pitches stay where they are; only the pace changes.</div>'+
+              '</div>'
+            : '')+
           (supported
             ? '<button class="btn gold block" data-act="makevideo">Download tutorial video</button>'+
               '<div class="faint center">Records in real time — about '+mins+' minute'+(mins===1?"":"s")+
@@ -7729,6 +7784,24 @@ document.addEventListener("click", e => {
     case "makevideo":    exportTutorialVideo(); break;
     case "cancelvideo":  stopVideoJob(); render(); break;
     case "closevideo":   stopVideoJob(); go(upload && upload.midi ? "result" : "home"); break;
+    case "previewpause":
+      if(vidJob && vidJob.preview){
+        vidJob.paused = !vidJob.paused;
+        vidJob.last = performance.now();   /* do not bank the paused time */
+        previewResync();
+        render();
+      }
+      break;
+    case "previewrate": {
+      const r = parseFloat(el.dataset.rate);
+      if(vidJob && vidJob.preview && VID_RATES.indexOf(r) >= 0){
+        vidJob.rate = r;
+        vidJob.last = performance.now();
+        previewResync();
+        render();
+      }
+      break;
+    }
     case "savevideoagain":
       if(upload && upload.videoBlob){
         saveFile(songFileName()+"-tutorial."+(upload.videoExt||"mp4"),
