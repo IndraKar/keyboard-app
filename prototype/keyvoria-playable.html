@@ -3881,7 +3881,7 @@ async function startJob(){
   if(!job) return;
 
   jobPaint(1, 8); await nextFrame();
-  upload.sheetKey = detectKey(notes).label;
+  upload.sheetKey = (keyByLabel(upload.key) || detectKey(notes)).label;
   if(!job) return;
 
   /* The long part, and the one that grows with the song. */
@@ -3899,10 +3899,10 @@ async function startJob(){
   upload.sheetBars = built.barCount;
   upload.sheetTruncated = built.truncated;
   await nextFrame();
-  upload.sheet = scoreSVG(notes, upload.bpm, {width:300, barsPerSystem:2, meter});
+  upload.sheet = scoreSVG(notes, upload.bpm, {width:300, barsPerSystem:2, meter, key:upload.key, flats:upload.flats});
   await nextFrame();
   if(!job) return;
-  upload.sheetPrint = scoreSVG(notes, upload.bpm, {width:620, barsPerSystem:4, print:true, meter});
+  upload.sheetPrint = scoreSVG(notes, upload.bpm, {width:620, barsPerSystem:4, print:true, meter, key:upload.key, flats:upload.flats});
   upload.sheetPrintH = (upload.sheetPrint.match(/height="(\d+)"/) || [0,600])[1];
 
   jobPaint(4, 99);
@@ -3922,10 +3922,10 @@ function buildOutputs(){
   const built = buildScore(notes, upload.bpm, SCORE_MAX_BARS, meter);
   upload.sheetBars = built.barCount;
   upload.sheetTruncated = built.truncated;
-  upload.sheetKey = detectKey(notes).label;
+  upload.sheetKey = (keyByLabel(upload.key) || detectKey(notes)).label;
   upload.midi  = buildMidi(notes, upload.bpm);
-  upload.sheet = scoreSVG(notes, upload.bpm, {width:300, barsPerSystem:2, meter});
-  upload.sheetPrint = scoreSVG(notes, upload.bpm, {width:620, barsPerSystem:4, print:true, meter});
+  upload.sheet = scoreSVG(notes, upload.bpm, {width:300, barsPerSystem:2, meter, key:upload.key, flats:upload.flats});
+  upload.sheetPrint = scoreSVG(notes, upload.bpm, {width:620, barsPerSystem:4, print:true, meter, key:upload.key, flats:upload.flats});
   upload.sheetH = (upload.sheet.match(/height="(\d+)"/) || [0,300])[1];
   upload.sheetPrintH = (upload.sheetPrint.match(/height="(\d+)"/) || [0,600])[1];
 }
@@ -6004,6 +6004,18 @@ const MAJOR_SCALE = [0,2,4,5,7,9,11];
 
 /* The key whose scale the notes fit best. Ties go to the simpler signature,
    because a piece that fits C and G equally well is in C. */
+/* A piece whose key is known from its score does not need guessing. A blues
+   in C is the clearest case: its flat seventh makes the note collection
+   identical to F major, so any scale-fitting detector calls it F major and
+   engraves one flat under a title that says C. */
+function keyByLabel(label){
+  if(!label) return null;
+  const id = Object.keys(KEYS).find(k => KEYS[k].name === label || KEYS[k].minor === label);
+  if(!id) return null;
+  const K = KEYS[id];
+  return { id, K, label, isMinor: K.minor === label };
+}
+
 function detectKey(notes){
   /* A full work is not in one key from end to end. A rag's trio moves to the
      subdominant, a nocturne wanders, Troldhaugen leaves home for a whole
@@ -6227,9 +6239,13 @@ function scoreSVG(notes, bpm, opts){
     return '<svg width="'+W+'" height="40" xmlns="http://www.w3.org/2000/svg"></svg>';
   }
 
-  const keyInfo = detectKey(notes);
+  const keyInfo = keyByLabel(opts.key) || detectKey(notes);
   const K = keyInfo.K;
-  const useFlats = K.flats > 0;
+  /* Which way an accidental is spelled. A key signature with flats in it
+     settles the question on its own, but a blues in C has no flats in its
+     signature and a B-flat in every bar: spelling that as A-sharp is wrong
+     on the page, so a piece may say which it wants. */
+  const useFlats = opts.flats === undefined ? K.flats > 0 : !!opts.flats;
   const keyAlt = keyAlterations(K);
   const meter = opts.meter || DEFAULT_METER;
   const UNITS_PER_BAR = unitsPerBar(meter);
@@ -6604,44 +6620,29 @@ const LIBRARY = [
         meter:[4,4], ms:760000 }
   ]},
   { name:"Traditional (New Orleans)", life:"c. 1890s", songs:[
-      { id:"saints", title:"When the Saints Go Marching In", year:1896, bpm:120, level:1,
-      rh:"C4:q E4 F4 G4:h. r:q C4:q E4 F4 G4:h. r:q "+
-         "C4:q E4 F4 G4:q E4 C4 E4 D4:h. r:q "+
-         "E4:q E4 D4 C4:q C4 E4 G4:q G4 F4 E4:q F4 G4 E4 C4 D4 C4:h.",
-      lh:"C3+E3+G3:w C3+E3+G3:w C3+E3+G3:w C3+E3+G3:w "+
-         "C3+E3+G3:w G2+B2+D3:w C3+E3+G3:w F2+A2+C3:w C3+E3+G3:w G2+B2+D3:w C3+E3+G3:w" }
-  ]}
-]},
-{ genre:"Blues & Folk", era:"traditional", icon:"\u{1F3B8}", artists:[
+      { id:"saints", title:"When the Saints Go Marching In", year:1896, bpm:120, level:1, meter:[4,4],
+      rh:"r:q C5:q E5:q F5:q G5:w r:q C5:q E5:q F5:q G5:w r:q C5:q E5:q F5:q G5:h E5:q C5:q E5:h D5:h D5:w r:q E5:q E5:q D5:q C5:h C5:q E5:q G5:h G5:q F5:q G5:w r:q G5:q F5:q E5:q C5:h E5:q D5:q C5:w C5:w",
+      lh:"C3+E3+G3:w C3+E3+G3:w C3+E3+G3:w C3+E3+G3:w C3+E3+G3:w C3+E3+Bb3:w F2+A2+C3:w G2+B2+F3:w C3+E3+G3:w C3+E3+G3:w G2+B2+F3:w G2+B2+F3:w C3+E3+G3:w G2+B2+F3:w C3+E3+G3:w C3+E3+G3:w" }
+  ]},
   { name:"Traditional", life:"public domain", songs:[
-      { id:"house-rising-sun", title:"The House of the Rising Sun", year:1900, bpm:76, level:2,
-      rh:"A4:q C5:e E5:q A5:e G5:q E5 C5:e E5:q D5:e C5:q A4 "+
-         "A4:q C5:e E5:q A5:e G5:q E5 C5:e B4:q A4:h",
-      lh:"A2+E3+A3:h. C3+G3+C4:h. D3+A3+D4:h. F2+C3+F3:h. "+
-         "A2+E3+A3:h. C3+G3+C4:h. E3+B3+E4:h. A2+E3+A3:h." },
-      { id:"amazing-grace", title:"Amazing Grace", year:1779, bpm:72, level:1,
-      rh:"G4:q C5:h. E5:e C5:q E5:h D5:q C5:h. A4:q G4:h. "+
-         "G4:q C5:h. E5:e C5:q E5:h D5:q G5:h.",
-      lh:"C3+E3+G3:h. C3+E3+G3:h. C3+E3+G3:h. F2+A2+C3:h. "+
-         "C3+E3+G3:h. A2+E3+A3:h. G2+D3+G3:h. C3+E3+G3:h." },
-      { id:"greensleeves", title:"Greensleeves", year:1580, bpm:96, level:2,
-      rh:"A4:q C5:h. D5:e E5:q. F5:e E5:q D5:h B4:q G4:h. "+
-         "A4:e B4:q. C5:e B4:q A4:h F#4:q A4:h.",
-      lh:"A2+E3+A3:h. C3+G3+C4:h. G2+D3+G3:h. A2+E3+A3:h. "+
-         "G2+D3+G3:h. D3+A3+D4:h. A2+E3+A3:h. A2+E3+A3:h." },
-      { id:"scarborough", title:"Scarborough Fair", year:1670, bpm:92, level:2,
-      rh:"A4:h. A4:q E5:h E5:q E5:h B4:q C5:q B4 A4 G4:h. A4:h. "+
-         "A4:h. A4:q E5:h E5:q E5:h B4:q C5:q B4 A4 G4:h. A4:h.",
-      lh:"A2+E3+A3:h. A2+E3+A3:h. G2+D3+G3:h. A2+E3+A3:h. "+
-         "C3+G3+C4:h. G2+D3+G3:h. A2+E3+A3:h. A2+E3+A3:h." },
-      { id:"st-james", title:"St. James Infirmary", year:1920, bpm:72, level:2,
-      rh:"A4:e C5:q E5:e A5:q G5:e E5 C5:q E5:e D5:q C5:e A4:h",
-      lh:"A2+E3+A3:w D3+A3+D4:h A2+E3+A3:h E3+B3+E4:h A2+E3+A3:h" },
-      { id:"twelve-bar", title:"Twelve-Bar Blues in C", year:1900, bpm:84, level:1,
-      rh:"C4:e E4 G4 A4 Bb4 A4 G4 E4 C4 E4 G4 A4 Bb4 A4 G4 E4 "+
-         "F4 A4 C5 D5 Eb5 D5 C5 A4 C4 E4 G4 A4 Bb4 A4 G4 E4 "+
-         "G4 B4 D5 E5 F5 E5 D5 B4 F4 A4 C5 D5 C4 E4 G4 E4",
-      lh:"C3+Bb3:w C3+Bb3:w F2+Eb3:w C3+Bb3:w G2+F3:w C3+Bb3:w" }
+      { id:"house-rising-sun", title:"The House of the Rising Sun", year:1900, bpm:76, level:2, meter:[3,4],
+      rh:"r:q E4:q A4:q C5:q E5:q A5:q A5:h F#5:q F5:h. E5:q C5:q A4:q C5:h E5:q B4:h G#4:q E4:h. r:q E4:q A4:q C5:q E5:q A5:q A5:h F#5:q F5:h. E5:q C5:q A4:q B4:h G#4:q A4:h. A4:h.",
+      lh:"A2+E3+A3:h. C3+G3+C4:h. D3+F#3+D4:h. F2+C3+F3:h. A2+E3+A3:h. C3+G3+C4:h. E3+G#3+E4:h. E3+G#3+E4:h. A2+E3+A3:h. C3+G3+C4:h. D3+F#3+D4:h. F2+C3+F3:h. A2+E3+A3:h. E3+G#3+E4:h. A2+E3+A3:h. A2+E3+A3:h." },
+      { id:"amazing-grace", title:"Amazing Grace", year:1779, bpm:72, level:1, meter:[3,4],
+      rh:"r:h G4:q C5:h E5:e C5:e E5:h D5:q C5:h A4:q G4:h. r:h G4:q C5:h E5:e C5:e E5:h D5:q C5:h. r:h E5:q G5:h E5:e G5:e G5:h E5:q D5:h. r:h G4:q C5:h E5:q D5:q C5:h",
+      lh:"C3+E3+G3:h. C3+E3+G3:h. C3+E3+G3:h. F2+A2+C3:h. C3+E3+G3:h. C3+E3+G3:h. C3+E3+G3:h. G2+B2+D3:h. C3+E3+G3:h. C3+E3+G3:h. C3+E3+G3:h. C3+E3+G3:h. G2+B2+D3:h. C3+E3+G3:h. C3+E3+G3:h. C3+E3+G3:h." },
+      { id:"greensleeves", title:"Greensleeves", year:1580, bpm:96, level:2, meter:[3,4],
+      rh:"r:h A4:q C5:h D5:q E5:q. F5:e E5:q D5:h B4:q G4:q. A4:e B4:q C5:h A4:q A4:q. G#4:e A4:q E4:h. r:h A4:q C5:h D5:q E5:q. F5:e E5:q D5:h B4:q G4:q. A4:e B4:q C5:q B4:q A4:q G#4:h B4:q A4:h. r:h G5:q G5:h F5:q E5:h C5:q B4:q. A4:e B4:q C5:h A4:q A4:q. G#4:e A4:q B4:h G#4:q E4:h. r:h G5:q G5:h F5:q E5:h C5:q B4:q. A4:e B4:q C5:q B4:q A4:q G#4:h B4:q A4:h. A4:h.",
+      lh:"A2+E3+A3:h. A2+E3+A3:h. C3+G3+C4:h. G2+D3+G3:h. G2+D3+G3:h. A2+E3+A3:h. E3+G#3+E4:h. E3+G#3+E4:h. A2+E3+A3:h. A2+E3+A3:h. C3+G3+C4:h. G2+D3+G3:h. G2+D3+G3:h. A2+E3+A3:h. E3+G#3+E4:h. A2+E3+A3:h. C3+G3+C4:h. C3+G3+C4:h. G2+D3+G3:h. G2+D3+G3:h. A2+E3+A3:h. E3+G#3+E4:h. E3+G#3+E4:h. E3+G#3+E4:h. C3+G3+C4:h. C3+G3+C4:h. G2+D3+G3:h. G2+D3+G3:h. A2+E3+A3:h. E3+G#3+E4:h. A2+E3+A3:h. A2+E3+A3:h." },
+      { id:"scarborough", title:"Scarborough Fair", year:1670, bpm:92, level:2, meter:[3,4],
+      rh:"A4:h. A4:q E5:h E5:h. E5:q B4:h C5:q B4:q A4:q G4:h. A4:h. r:h. A4:h. C5:q D5:h E5:h. D5:q C5:q B4:q A4:h. G4:h. A4:h. r:h. A4:h. A4:q E5:h E5:h. D5:q C5:q B4:q A4:h. G4:q A4:q B4:q A4:h. A4:h.",
+      lh:"A2+E3+A3:h. A2+E3+A3:h. E3+B3+E4:h. G2+D3+G3:h. A2+E3+A3:h. G2+D3+G3:h. A2+E3+A3:h. A2+E3+A3:h. A2+E3+A3:h. C3+G3+C4:h. G2+D3+G3:h. A2+E3+A3:h. A2+E3+A3:h. G2+D3+G3:h. A2+E3+A3:h. A2+E3+A3:h. A2+E3+A3:h. E3+B3+E4:h. G2+D3+G3:h. A2+E3+A3:h. A2+E3+A3:h. G2+D3+G3:h. A2+E3+A3:h. A2+E3+A3:h." },
+      { id:"st-james", title:"St. James Infirmary", year:1920, bpm:72, level:2, meter:[4,4],
+      rh:"r:h E4:q A4:q C5:h E5:q C5:q A4:h G#4:q A4:q A4:w r:h E4:q A4:q C5:h E5:q C5:q B4:h A4:q G#4:q E4:w r:h A4:q C5:q E5:h A5:q E5:q C5:h A4:q C5:q A4:w r:h E5:q C5:q A4:h B4:q G#4:q A4:w A4:w",
+      lh:"A2+E3+A3:w E3+G#3+D4:w A2+E3+A3:w A2+E3+A3:w A2+E3+A3:w E3+G#3+D4:w A2+E3+A3:w E3+G#3+D4:w D3+F3+A3:w D3+F3+A3:w A2+E3+A3:w A2+E3+A3:w E3+G#3+D4:w E3+G#3+D4:w A2+E3+A3:w A2+E3+A3:w" },
+      { id:"twelve-bar", title:"Twelve-Bar Blues in C", year:1900, bpm:84, level:1, meter:[4,4], key:"C major", flats:true,
+      rh:"C4:e E4 G4 A4 Bb4 A4 G4 E4 C4:e E4 G4 A4 Bb4 A4 G4 E4 C4:e E4 G4 A4 Bb4 A4 G4 E4 C4:e E4 G4 A4 Bb4 A4 G4 E4 F4:e A4 C5 D5 Eb5 D5 C5 A4 F4:e A4 C5 D5 Eb5 D5 C5 A4 C4:e E4 G4 A4 Bb4 A4 G4 E4 C4:e E4 G4 A4 Bb4 A4 G4 E4 G4:e B4 D5 E5 F5 E5 D5 B4 F4:e A4 C5 D5 Eb5 D5 C5 A4 C4:e E4 G4 A4 Bb4 A4 G4 E4 G4:e B4 D5 E5 F5 E5 D5 B4",
+      lh:"C3+Bb3:w C3+Bb3:w C3+Bb3:w C3+Bb3:w F2+Eb3:w F2+Eb3:w C3+Bb3:w C3+Bb3:w G2+F3:w F2+Eb3:w C3+Bb3:w G2+F3:w" }
   ]}
 ]}
 ];
@@ -6759,7 +6760,8 @@ async function loadLibrarySong(id){
     fileName: found.title + ".mid", title: found.title, bytes: 0,
     notes, raw: notes, bpm: found.bpm, songMs,
     source: "library", artist: artist.name, year: found.year,
-    meter: found.meter || DEFAULT_METER, full: !!found.full,
+    meter: found.meter || DEFAULT_METER, full: !!found.full, key: found.key || null,
+    flats: found.flats,
     meterVaries: !!found.meterVaries,
   };
   /* The top voice, for the one-note-at-a-time practice mode — the same rule
