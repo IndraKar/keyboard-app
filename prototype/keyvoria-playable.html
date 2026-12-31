@@ -7016,16 +7016,48 @@ let vidJob = null;   /* {recorder, stream, cancelled, raf, onFrame} */
 
 function videoSupported(){ return !!pickRecordingMime(); }
 
+/* What to promise about the finished file. Only the first entry in the list
+   above names an audio codec, and it is the one every player handles. When a
+   browser takes a later entry it still writes MP4, but chooses the audio
+   itself: Chrome writes Opus, which plays on computers and Android and is
+   silent in an iPhone's Photos app. Saying "plays on a phone or a computer"
+   regardless would be a promise the file cannot keep. */
+function playbackNote(){
+  const mime = pickRecordingMime() || "";
+  if(mime.indexOf("mp4") < 0)
+    return "Saves as .webm \u2014 fine on a computer or an Android phone, "+
+           "but an iPhone will not open it. Record in Safari for a file that plays anywhere.";
+  if(mime.indexOf("mp4a") >= 0)
+    return "Saves as .mp4, which plays on a phone or a computer.";
+  return "Saves as .mp4. The picture plays anywhere; this browser records the "+
+         "sound as Opus, which an iPhone may play silently. Record in Safari "+
+         "if you want it on an iPhone.";
+}
+
 /* Play the song into the audio graph and return the AudioContext time the
    first note sounds at, so the picture can be lined up with it. Scheduling is
    done on the Web Audio clock rather than with timers: setTimeout drifts, and
    a tutorial whose notes land late is worse than no tutorial. */
-function scheduleSongAudio(notes, leadSec){
+function scheduleSongAudio(notes, startDelayMs){
   const c = audio();
   if(!c) return null;
-  const t0 = c.currentTime + leadSec;
+  /* startDelayMs is the delay the PICTURE uses too, so a note sounds at the
+     instant it reaches the keyboard. It must include VID.LEAD: the first
+     VID.LEAD milliseconds are the run-up, with the notes still falling and
+     nothing struck yet. Scheduling the audio without it made the whole
+     soundtrack play VID.LEAD early \u2014 2.6 seconds ahead of the picture, for
+     every song and every download. Both clocks now start from videoStart(). */
+  const t0 = c.currentTime + startDelayMs/1000;
   notes.forEach(n => { try { scheduleNote(n.midi, t0 + n.at/1000, n.dur/1000); } catch(e){} });
   return t0;
+}
+
+/* One origin for sound and picture. Returns the wall-clock time that note
+   at:0 is struck; the audio is scheduled to the same instant. */
+function videoStart(notes, settleMs){
+  const delay = settleMs + VID.LEAD;
+  const startedAudio = scheduleSongAudio(notes, delay);
+  return { t0: performance.now() + delay, startedAudio };
 }
 
 function stopVideoJob(){
@@ -7045,9 +7077,7 @@ function playVideoPreview(){
   if(vidJob){ stopVideoJob(); render(); return; }
   const model = videoModel();
   const g = canvas.getContext("2d");
-  const lead = 0.12;
-  const startedAudio = scheduleSongAudio(model.notes, lead);
-  const t0 = performance.now() + lead*1000 + VID.LEAD;
+  const { t0, startedAudio } = videoStart(model.notes, 120);
   vidJob = { cancelled: false, preview: true, raf: 0 };
 
   const frame = () => {
@@ -7097,9 +7127,7 @@ async function exportTutorialVideo(){
   recorder.ondataavailable = e => { if(e.data && e.data.size) chunks.push(e.data); };
 
   const finished = new Promise(res => { recorder.onstop = res; });
-  const lead = 0.18;
-  const startedAudio = scheduleSongAudio(model.notes, lead);
-  const t0 = performance.now() + lead*1000 + VID.LEAD;
+  const { t0, startedAudio } = videoStart(model.notes, 180);
   const totalMs = model.songMs + VID.LEAD + VID.TAIL;
 
   vidJob = { recorder, stream, tap, cancelled: false, preview: false, raf: 0, pct: 0 };
@@ -7181,7 +7209,7 @@ function screenVideo(){
           (supported
             ? '<button class="btn gold block" data-act="makevideo">Download tutorial video</button>'+
               '<div class="faint center">Records in real time — about '+mins+' minute'+(mins===1?"":"s")+
-                '. Saves as .'+(pickRecordingMime().indexOf("mp4")>=0?"mp4":"webm")+', which plays on a phone or a computer.</div>'
+                '. '+playbackNote()+'</div>'
             : '<div class="notice">This browser can’t record video. Chrome, Edge or Safari can — '+
               'the tutorial still plays here on any browser.</div>')+
           (u.videoBlob
