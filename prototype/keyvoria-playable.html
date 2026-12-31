@@ -7060,9 +7060,17 @@ function videoStart(notes, settleMs){
   return { t0: performance.now() + delay, startedAudio };
 }
 
+/* Put the speakers back, whichever way the recording ended. */
+function unmuteSpeakers(wasMuted){
+  if(!wasMuted) return;
+  const c = audio();
+  try { if(c && analyser) analyser.connect(c.destination); } catch(e){}
+}
+
 function stopVideoJob(){
   if(!vidJob) return;
   vidJob.cancelled = true;
+  unmuteSpeakers(vidJob.muted);
   if(vidJob.raf) cancelAnimationFrame(vidJob.raf);
   try { if(vidJob.recorder && vidJob.recorder.state !== "inactive") vidJob.recorder.stop(); } catch(e){}
   try { if(vidJob.tap) vidJob.tap.disconnect(); } catch(e){}
@@ -7072,13 +7080,21 @@ function stopVideoJob(){
 
 /* Watch the tutorial here, without recording anything. */
 function playVideoPreview(){
-  const canvas = document.getElementById("synthCanvas");
-  if(!canvas || !upload) return;
+  if(!upload) return;
   if(vidJob){ stopVideoJob(); render(); return; }
   const model = videoModel();
+
+  /* render() rebuilds the screen, which replaces the canvas element. Taking
+     the context first and rendering afterwards left every frame being drawn
+     into a canvas no longer in the page: the watcher heard the song over a
+     black rectangle. Switch the screen first, then take the canvas that is
+     actually on it. */
+  vidJob = { cancelled: false, preview: true, raf: 0 };
+  render();
+  const canvas = document.getElementById("synthCanvas");
+  if(!canvas){ vidJob = null; render(); return; }
   const g = canvas.getContext("2d");
   const { t0, startedAudio } = videoStart(model.notes, 120);
-  vidJob = { cancelled: false, preview: true, raf: 0 };
 
   const frame = () => {
     if(!vidJob || vidJob.cancelled) return;
@@ -7090,8 +7106,7 @@ function playVideoPreview(){
   /* The first LEAD milliseconds are the run-up: notes are already falling
      before the first one sounds, which is how a player knows what is coming. */
   vidJob.raf = requestAnimationFrame(frame);
-  if(!startedAudio) toast("No audio on this device — the picture still records", true);
-  render();
+  if(!startedAudio) toast("No audio on this device — the picture still plays", true);
 }
 
 async function exportTutorialVideo(){
@@ -7101,8 +7116,14 @@ async function exportTutorialVideo(){
   if(vidJob) stopVideoJob();
 
   const model = videoModel();
+
+  /* Same ordering as the preview: switch the screen into its recording state
+     first, then take the canvas that is on it. Capturing the old element
+     recorded a correct file but showed a black rectangle while it worked. */
+  vidJob = { cancelled: false, preview: false, raf: 0, pct: 0 };
+  render();
   const canvas = document.getElementById("synthCanvas");
-  if(!canvas) return;
+  if(!canvas){ vidJob = null; render(); return; }
   const g = canvas.getContext("2d");
 
   const stream = canvas.captureStream(VID.FPS);
@@ -7119,6 +7140,15 @@ async function exportTutorialVideo(){
     } catch(e){ tap = null; }
   }
 
+  /* Record without playing out loud. The tap branches off master, upstream of
+     the analyser, so unhooking the analyser from the speakers silences the
+     room while the recording still receives every note. Saving a file should
+     not perform the song at you for as long as the song lasts. */
+  let muted = false;
+  if(tap && c && analyser){
+    try { analyser.disconnect(c.destination); muted = true; } catch(e){}
+  }
+
   let recorder;
   try { recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4_000_000 }); }
   catch(e){ toast("This browser refused to start recording", true); return; }
@@ -7130,9 +7160,8 @@ async function exportTutorialVideo(){
   const { t0, startedAudio } = videoStart(model.notes, 180);
   const totalMs = model.songMs + VID.LEAD + VID.TAIL;
 
-  vidJob = { recorder, stream, tap, cancelled: false, preview: false, raf: 0, pct: 0 };
+  Object.assign(vidJob, { recorder, stream, tap, muted });
   recorder.start(1000);
-  render();
 
   const frame = () => {
     if(!vidJob || vidJob.cancelled) return;
@@ -7156,6 +7185,7 @@ async function exportTutorialVideo(){
   await finished;
   const cancelled = !vidJob || vidJob.cancelled;
   try { if(tap) tap.disconnect(); } catch(e){}
+  unmuteSpeakers(muted);
   try { allOff(); } catch(e){}
   vidJob = null;
 
