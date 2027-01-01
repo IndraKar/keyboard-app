@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Keyvoria backend — subscriptions and Stripe billing (M7), Competition Mode (M7a)",
+  "description": "Keyvoria backend \u2014 subscriptions and Stripe billing (M7), Competition Mode (M7a)",
   "engines": {
     "node": ">=22"
   },
@@ -11,7 +11,9 @@
     "test": "node --test test/*.test.js",
     "start": "node src/http/server.js",
     "migrate": "node src/store/migrate.js",
-    "token": "node bin/token.js"
+    "token": "node bin/token.js",
+    "backup": "node bin/backup.js",
+    "restore": "node bin/restore.js"
   },
   "//dependencies": "Core logic and tests are dependency-free: `npm test` runs on plain Node 22 with no install and no database. `pg` is imported lazily and only when DATABASE_URL is set, so it is needed to RUN in production but never to test.",
   "dependencies": {

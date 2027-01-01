@@ -17,5 +17,6 @@ server/test
 server/node_modules
 server/DEPLOY.md
 server/README.md
+server/BACKUP.md
 **/.env
 **/.DS_Store

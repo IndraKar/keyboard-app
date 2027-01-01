@@ -1,2 +1,7 @@
 # Copied in by the Docker build; not source.
 server/public/
+
+# Database backups. These hold real people's email addresses, their avatars and
+# their subscription records in plain text: `npm run backup` writes one into
+# whatever directory it is run from, and that must never be a commit.
+keyvoria-backup-*.json
