@@ -6597,27 +6597,45 @@ const LIBRARY = [
   ]}
 ]},
 { genre:"Ragtime & Early Jazz", era:"1890\u20131920", icon:"\u{1F3B7}", artists:[
-  { name:"Scott Joplin", life:"1868\u20131917", songs:[
-      { id:"original-rags", title:"Original Rags", year:1899, bpm:72, level:4, full:true,
-        meter:[2,4], ms:181250, meterVaries:true },
+  { name:"Scott Joplin", life:"1868 – 1917", songs:[
       { id:"maple-leaf", title:"Maple Leaf Rag", year:1899, bpm:104, level:5, full:true,
-        meter:[2,4], ms:166153 },
+        meter:[2,4], ms:166153, key:"A♭ major" },
+      { id:"original-rags", title:"Original Rags", year:1899, bpm:72, level:4, full:true,
+        meter:[2,4], ms:181250, key:"G major", meterVaries:true },
       { id:"peacherine", title:"Peacherine Rag", year:1901, bpm:80, level:4, full:true,
-        meter:[2,4], ms:133125 },
+        meter:[2,4], ms:133125, key:"E♭ major" },
       { id:"sunflower", title:"Sun Flower Slow Drag", year:1901, bpm:72, level:4, full:true,
-        meter:[2,4], ms:252917, meterVaries:true },
+        meter:[2,4], ms:252917, key:"B♭ major", meterVaries:true },
       { id:"easy-winners", title:"The Easy Winners", year:1901, bpm:72, level:4, full:true,
-        meter:[2,4], ms:156250 },
-      { id:"entertainer", title:"The Entertainer", year:1902, bpm:72, level:4, full:true,
-        meter:[2,4], ms:252917 },
+        meter:[2,4], ms:156250, key:"A♭ major" },
+      { id:"breeze-alabama", title:"A Breeze From Alabama", year:1902, bpm:82, level:5, full:true,
+        meter:[2,4], ms:251707, key:"C major", flats:true },
       { id:"elite", title:"Elite Syncopations", year:1902, bpm:72, level:4, full:true,
-        meter:[2,4], ms:246250 },
+        meter:[2,4], ms:246250, key:"F major" },
+      { id:"entertainer", title:"The Entertainer", year:1902, bpm:72, level:4, full:true,
+        meter:[2,4], ms:252917, key:"C major", flats:true },
+      { id:"strenuous-life", title:"The Strenuous Life", year:1902, bpm:72, level:4, full:true,
+        meter:[2,4], ms:152917, key:"C major", flats:true },
+      { id:"something-doing", title:"Something Doing", year:1903, bpm:72, level:4, full:true,
+        meter:[2,4], ms:145000, key:"F major", flats:true },
       { id:"bethena", title:"Bethena \u2014 A Concert Waltz", year:1905, bpm:150, level:4, full:true,
-        meter:[3,4], ms:262800, meterVaries:true },
+        meter:[3,4], ms:262800, key:"G major", meterVaries:true },
+      { id:"search-light", title:"Search-Light Rag", year:1907, bpm:66, level:5, full:true,
+        meter:[2,4], ms:268637, key:"B♭ major", flats:true },
+      { id:"sugar-cane", title:"Sugar Cane", year:1908, bpm:100, level:5, full:true,
+        meter:[2,4], ms:172800, key:"B♭ major", flats:true },
       { id:"solace", title:"Solace \u2014 A Mexican Serenade", year:1909, bpm:72, level:4, full:true,
-        meter:[2,4], ms:246250 },
+        meter:[2,4], ms:246250, key:"F major" },
+      { id:"wall-street", title:"Wall Street Rag", year:1909, bpm:72, level:4, full:true,
+        meter:[2,4], ms:119584, key:"C major", flats:true },
       { id:"magnetic", title:"Magnetic Rag", year:1914, bpm:144, level:5, full:true,
-        meter:[4,4], ms:316667 }
+        meter:[4,4], ms:316667, key:"B♭ major" }
+  ]},
+  { name:"Tom Turpin", life:"1873 – 1922", songs:[
+      { id:"harlem-rag", title:"The Harlem Rag", year:1899, bpm:72, level:4, full:true,
+        meter:[2,4], ms:191250, key:"C major", flats:true },
+      { id:"st-louis-rag", title:"The St. Louis Rag", year:1903, bpm:96, level:4, full:true,
+        meter:[2,4], ms:89688, key:"C major", flats:true }
   ]},
   { name:"Traditional (New Orleans)", life:"c. 1890s", songs:[
       { id:"saints", title:"When the Saints Go Marching In", year:1896, bpm:120, level:1, meter:[4,4],
@@ -6715,6 +6733,17 @@ function screenLibGenre(){
     '</div>';
 }
 
+/* What the list is, said once at the foot of it. Saying "simplified
+   arrangements" under a page of complete engravings is simply untrue, and
+   it is the one line a player reads to know what they are about to learn. */
+function libArtistNote(a){
+  const full = a.songs.filter(s => s.full).length, n = a.songs.length;
+  if(full === n) return "Complete pieces, note for note from public-domain scores.";
+  if(full === 0) return "Simplified arrangements \u2014 the melody as you know it, with a "+
+                        "left hand plain enough to learn from.";
+  return full + " complete from the score, " + (n - full) + " simplified to learn from.";
+}
+
 function screenLibArtist(){
   const g = libFindGenre(S.libGenre), a = libFindArtist(g, S.libArtist);
   if(!a) return screenLibrary();
@@ -6730,8 +6759,7 @@ function screenLibArtist(){
             LEVEL_WORD[song.level]+' \u00b7 '+clockMs(songLengthMs(song))+
             (song.full ? ' \u00b7 complete' : ' \u00b7 Keyvoria arrangement')+'</span></span>'+
           svg(IC.chev,18)+'</button>').join("")+
-      '<div class="faint center">Simplified arrangements \u2014 the melody as you know it, with a '+
-        'left hand plain enough to learn from.</div>'+
+      '<div class="faint center">'+esc(libArtistNote(a))+'</div>'+
     '</div>';
 }
 
