@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { createApp } from "../src/http/app.js";
 import { createMemoryStore } from "../src/store/memory.js";
 import { createMatchmaker } from "../src/competition/matchmaking.js";
-import { loadWebApp, pageFor } from "../src/http/webapp.js";
+import { loadWebApp, pageFor, loadStaticPage } from "../src/http/webapp.js";
 
 const PAGE = `<!doctype html><title>Keyvoria</title>
 <script>const DEFAULT_API_BASE = "";</script>`;
@@ -132,4 +132,74 @@ test("an unknown path is still refused rather than handed the app", async () => 
     const res = await fetch(s.base + "/not-a-real-path");
     assert.notEqual(res.status, 200);
   } finally { await s.close(); }
+});
+
+/* ------------------------------------------------------------------ privacy */
+/* Google refuses to publish an OAuth app whose privacy policy URL does not
+   resolve, and it re-checks. A 404 here means sign-in stops working for
+   everyone, so the route is worth a test of its own. */
+
+async function privacyAt(body) {
+  const dir = await mkdtemp(join(tmpdir(), "kv-pp-"));
+  const path = join(dir, "privacy.html");
+  await writeFile(path, body);
+  return path;
+}
+
+async function servePrivacy(privacyPage) {
+  const app = createApp({
+    store: createMemoryStore(), matchmaker: createMatchmaker(), privacyPage,
+    config: { sessionSecret: "x".repeat(40) },
+  });
+  const s = http.createServer(app);
+  await new Promise((r) => s.listen(0, r));
+  return { base: `http://127.0.0.1:${s.address().port}`, close: () => new Promise((r) => s.close(r)) };
+}
+
+test("the privacy policy is served, without signing in", async () => {
+  const page = await loadStaticPage(await privacyAt("<!doctype html><title>Privacy</title><h1>Privacy</h1>"));
+  const s = await servePrivacy(page);
+  try {
+    for (const path of ["/privacy", "/privacy.html"]) {
+      const res = await fetch(s.base + path);            // no Authorization header
+      assert.equal(res.status, 200, `${path} must not need a session`);
+      assert.match(res.headers.get("content-type"), /text\/html/);
+      assert.match(await res.text(), /Privacy/);
+    }
+  } finally { await s.close(); }
+});
+
+test("the privacy policy revalidates rather than being re-sent", async () => {
+  const page = await loadStaticPage(await privacyAt("<!doctype html><title>Privacy</title>"));
+  const s = await servePrivacy(page);
+  try {
+    const first = await fetch(s.base + "/privacy");
+    const etag = first.headers.get("etag");
+    assert.ok(etag, "no etag to revalidate against");
+    const again = await fetch(s.base + "/privacy", { headers: { "if-none-match": etag } });
+    assert.equal(again.status, 304);
+  } finally { await s.close(); }
+});
+
+test("a server with no policy bundled says so instead of serving the app page", async () => {
+  const s = await servePrivacy(null);
+  try {
+    const res = await fetch(s.base + "/privacy");
+    assert.equal(res.status, 404);
+    assert.equal((await res.json()).error, "no_privacy_page");
+  } finally { await s.close(); }
+});
+
+test("the shipped policy is the one that gets served, and says what it must", async () => {
+  /* Read from the repository, not a fixture: a policy that loses its contact
+     address or starts fetching a font from elsewhere should fail here. */
+  const shipped = new URL("../../prototype/privacy.html", import.meta.url).pathname;
+  const page = await loadStaticPage(shipped);
+  assert.ok(page, "prototype/privacy.html is missing");
+  const html = page.html;
+  assert.match(html, /mailto:/, "a privacy policy needs a contact route");
+  assert.match(html, /Stripe/, "it must name who handles payment");
+  assert.doesNotMatch(html, /<script/i, "no scripts on a privacy page");
+  assert.doesNotMatch(html, /https?:\/\/(?!stripe\.com)[^"']*\.(?:js|css|woff2?)/i,
+    "no third-party assets: the page must not phone anyone to render");
 });

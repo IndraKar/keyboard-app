@@ -12,6 +12,7 @@ prototype
 # it. server/test/dockerfile.test.js checks the two lists agree.
 !prototype/keyvoria-playable.html
 !prototype/library.json
+!prototype/privacy.html
 server/test
 server/node_modules
 server/DEPLOY.md

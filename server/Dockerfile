@@ -34,6 +34,10 @@ COPY prototype/keyvoria-playable.html ./public/keyvoria.html
 # megabyte of Beethoven.
 COPY prototype/library.json ./public/library.json
 
+# The privacy policy. Google will not publish an OAuth app without a reachable
+# policy URL, so this ships with the server that serves it.
+COPY prototype/privacy.html ./public/privacy.html
+
 # Run as a non-root user: a process that never needs to write to disk should not
 # be able to.
 USER node

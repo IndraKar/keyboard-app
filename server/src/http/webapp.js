@@ -31,6 +31,29 @@ const here = dirname(fileURLToPath(import.meta.url));
    declares this constant with an empty value; serving rewrites it. */
 const BASE_DECLARATION = 'const DEFAULT_API_BASE = "";';
 
+/**
+ * A plain HTML page with nothing injected into it, held in memory like the app.
+ *
+ * The privacy policy is served by the API because Google will not publish an
+ * OAuth app without a policy URL, and a second host to own and keep alive is a
+ * liability rather than a convenience: this one is already up, already HTTPS,
+ * and already deploys with the rest.
+ */
+export async function loadStaticPage(path, { log = console.log, label = "page" } = {}) {
+  let html;
+  try {
+    html = await readFile(path, "utf8");
+  } catch {
+    log(`[keyvoria] ${label} not bundled \u2014 its URL will 404`);
+    return null;
+  }
+  return {
+    html,
+    bytes: Buffer.byteLength(html),
+    etag: '"' + createHash("sha256").update(html).digest("hex").slice(0, 32) + '"',
+  };
+}
+
 export async function loadWebApp({ path = join(here, "../../public/keyvoria.html"), log = console.log } = {}) {
   let html;
   try {

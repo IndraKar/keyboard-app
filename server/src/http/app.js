@@ -196,6 +196,7 @@ export function createApp({
   stripe = null,          // createStripe(...) in production; null disables checkout
   webApp = null,          // loadWebApp(...) — the app page, served from this origin
   libraryData = null,     // loadLibraryData(...) — the song library's notes
+  privacyPage = null,     // loadStaticPage(...) — the privacy policy at /privacy
   oidc = null,            // createOidc(...) in production; null disables sign-in
   authFlow = null,        // createAuthFlow(...) — in-flight logins
   config = {},
@@ -297,6 +298,27 @@ export function createApp({
          browser navigation with no Authorization header — so anything not
          served here falls through to the auth gate and greets someone who
          has just paid with {"error":"unauthorized"}. */
+      /* Google will not move an OAuth app to production without a reachable
+         privacy policy, and the address it is given has to keep working.
+         Unauthenticated and ahead of the auth gate: a policy nobody can read
+         without signing in is not a policy. */
+      if (method === "GET" && (url.pathname === "/privacy" || url.pathname === "/privacy.html")) {
+        if (!privacyPage) return send(res, 404, { error: "no_privacy_page" });
+        if ((req.headers["if-none-match"] || "") === privacyPage.etag) {
+          res.writeHead(304, { etag: privacyPage.etag });
+          return res.end();
+        }
+        res.writeHead(200, {
+          "content-type": "text/html; charset=utf-8",
+          "content-length": privacyPage.bytes,
+          etag: privacyPage.etag,
+          "cache-control": "no-cache",
+          "x-content-type-options": "nosniff",
+          "referrer-policy": "same-origin",
+        });
+        return res.end(privacyPage.html);
+      }
+
       const APP_PATHS = new Set(["/", "/index.html", "/subscribed", "/cancelled"]);
       const wantsAppPage = method === "GET" && APP_PATHS.has(url.pathname);
 
