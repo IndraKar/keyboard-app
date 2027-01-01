@@ -273,6 +273,14 @@ export async function createPostgresStore({ connectionString, pool } = {}) {
         await c.query("BEGIN");
         await c.query(`DELETE FROM user_progress WHERE user_id = $1`, [userId]);
         await c.query(`DELETE FROM subscriptions WHERE user_id = $1`, [userId]);
+        /* Feedback is anonymised, not deleted. Someone who leaves and says why
+           has told us something worth keeping; they have not agreed to have
+           their name kept with it. The reason and the date survive, everything
+           that points at a person does not. */
+        await c.query(
+          `UPDATE cancellation_feedback
+              SET user_id = NULL, given_name = NULL, given_email = NULL
+            WHERE user_id = $1`, [userId]);
         const r = await c.query(`DELETE FROM users WHERE id = $1`, [userId]);
         await c.query("COMMIT");
         return r.rowCount > 0;

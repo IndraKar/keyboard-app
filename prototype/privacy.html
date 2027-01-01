@@ -101,9 +101,9 @@
   do type — a name, an email address, a reason for leaving — is stored so that the
   feedback can be read.</p>
   <div class="note">
-    Be aware: cancellation feedback is kept separately from your account and is
-    <strong>not</strong> removed when you delete your account. If you would rather it
-    were erased too, email the address below and it will be deleted.
+    If you later delete your account, your name, your email address and the link to
+    your account are <strong>erased</strong> from that feedback. What remains is the
+    reason and the date, with nothing attached that points back to you.
   </div>
 
   <h2>Who else handles your data</h2>
@@ -130,10 +130,15 @@
     <li><strong>Delete account</strong> removes your account record, your progress and
       your subscription record from the database.</li>
   </ul>
-  <p>Deleting your account does not cancel billing on Stripe's side by itself, so cancel
-  the subscription first if one is running. Two things outlive a deletion: cancellation
-  feedback, as described above, and completed competition match records. Email the
-  address below to have either removed.</p>
+  <p>Deleting your account also strips your name and email address out of any
+  cancellation feedback you left, as described above. If a subscription is running,
+  cancel it first: deleting the account here does not by itself stop billing at
+  Stripe.</p>
+  <p>One thing outlives a deletion: finished competition matches keep their result
+  rows, so the other players' match history stays intact. Those rows hold no name, no
+  email address and no avatar — once your account is gone the identifier in them
+  refers to nobody and cannot be traced back to you. Email the address below if you
+  would like them removed anyway.</p>
 
   <h2>Security</h2>
   <p>Traffic is served over HTTPS. Keyvoria stores no passwords. Sign-in uses the

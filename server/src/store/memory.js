@@ -113,6 +113,12 @@ const cancellationFeedback = [];
       usersById.delete(userId);
       usersByIdentity.delete(key(u.provider, u.provider_user_id));
       progressByUser.delete(userId);
+      /* Same rule as Postgres: keep the reason, drop the person. */
+      for (const f of cancellationFeedback) {
+        if (f.user_id === userId) {
+          f.user_id = null; f.given_name = null; f.given_email = null;
+        }
+      }
       const sub = subsByUser.get(userId);
       if (sub) {
         subsByUser.delete(userId);

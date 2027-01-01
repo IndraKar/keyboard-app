@@ -205,3 +205,10 @@ CREATE TABLE IF NOT EXISTS cancellation_feedback (
 
 CREATE INDEX IF NOT EXISTS cancellation_feedback_at
   ON cancellation_feedback (cancelled_at DESC);
+
+-- Deleting an account empties the identifying columns of its feedback rather
+-- than dropping them: the reason someone left is the part worth keeping, and
+-- it is worth keeping without their name attached. user_id therefore has to
+-- be droppable, so the row stops pointing at a person who no longer exists.
+-- Harmless to re-run; it is already nullable the second time.
+ALTER TABLE cancellation_feedback ALTER COLUMN user_id DROP NOT NULL;

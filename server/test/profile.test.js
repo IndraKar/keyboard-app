@@ -285,3 +285,55 @@ test("a preset avatar round-trips through the API", async () => {
     assert.equal(bad.json.error, "bad_avatar");
   } finally { await s.close(); }
 });
+
+/* Deleting an account must not leave a name and an email address behind in the
+   cancellation form's rows. The reason someone left is worth keeping; who they
+   were is not ours to keep once they have asked to be forgotten. */
+
+test("deleting an account strips the person out of their cancellation feedback", async () => {
+  const s = await serve();
+  try {
+    await s.store.saveCancellationFeedback({
+      user_id: "u1", given_name: "A Real Name", given_email: "someone@example.com",
+      reason: "too expensive", cancelled_at: Date.now(),
+    });
+
+    const r = await s.req("/v1/account", { method: "DELETE" });
+    assert.equal(r.status, 200);
+
+    const left = await s.store.listCancellationFeedback({ limit: 10 });
+    assert.equal(left.length, 1, "the feedback itself should survive");
+    const row = left[0];
+    assert.equal(row.reason, "too expensive", "why they left is the part worth keeping");
+    assert.ok(row.cancelled_at, "and when");
+    for (const field of ["user_id", "given_name", "given_email"]) {
+      assert.equal(row[field], null, `${field} still identifies a deleted account`);
+    }
+    const asText = JSON.stringify(left);
+    assert.ok(!asText.includes("someone@example.com"), "the email address survived the delete");
+    assert.ok(!asText.includes("A Real Name"), "the name survived the delete");
+  } finally { await s.close(); }
+});
+
+test("one person's deletion leaves everyone else's feedback alone", async () => {
+  const s = await serve();
+  try {
+    await s.store.saveCancellationFeedback({
+      user_id: "u1", given_name: "Mine", given_email: "mine@example.com",
+      reason: "mine", cancelled_at: Date.now(),
+    });
+    await s.store.saveCancellationFeedback({
+      user_id: "u2", given_name: "Theirs", given_email: "theirs@example.com",
+      reason: "theirs", cancelled_at: Date.now(),
+    });
+
+    await s.req("/v1/account", { method: "DELETE" });   // deletes u1 only
+
+    const rows = await s.store.listCancellationFeedback({ limit: 10 });
+    const theirs = rows.find((x) => x.reason === "theirs");
+    assert.equal(theirs.user_id, "u2", "a bystander's row must be untouched");
+    assert.equal(theirs.given_email, "theirs@example.com");
+    const mine = rows.find((x) => x.reason === "mine");
+    assert.equal(mine.given_email, null);
+  } finally { await s.close(); }
+});
